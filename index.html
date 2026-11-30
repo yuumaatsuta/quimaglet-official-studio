@@ -10,9 +10,10 @@
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <link rel="canonical" href="https://quimaglet.studio/" />
     <link rel="author" href="/humans.txt" />
-    <!-- ファビコンとサムネイル（SNS で共有したときの画像）は管理画面で替えられる（backend/ の /site/favicon・/site/og-image） -->
-    <link rel="icon" type="image/png" href="%VITE_CONTENT_API%/site/favicon" />
-    <link rel="apple-touch-icon" href="%VITE_CONTENT_API%/site/favicon" />
+    <!-- ファビコンとサムネイル（SNS で共有したときの画像）は管理画面で替えられる（backend/ の /site/favicon・/site/og-image）。
+         ファビコンは検索結果（Google・Bing）や Safari・Chrome に出るよう、公開するときにこのドメインの直下へ書き出す
+         （scripts/lib/siteIcons.mjs。管理画面で替えたら再公開で反映） -->
+    <!-- icons:start --><link rel="icon" type="image/png" href="/favicon.png" /><!-- icons:end -->
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="ja_JP" />
     <meta property="og:site_name" content="QUIMAGLET OFFICIAL STUDIO" />

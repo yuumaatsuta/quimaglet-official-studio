@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { defineConfig, loadEnv } from 'vite';
 import { SITE_URL, humansTxt, seoFields, seoHeadHtml } from './src/seo.js';
+import { ICON_LINKS, buildSiteIcons } from './scripts/lib/siteIcons.mjs';
+
+const ICON_TYPES = { '.ico': 'image/x-icon', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 
 // 検索エンジン・SNS 向けの設定（管理画面の「サイト設定」）を、公開するときに index.html へ書き込む（src/seo.js）。
 // 管理画面の設定はバックエンドの /api/content から読む。読めなければ public/content.json、それもなければ既定の文
@@ -23,16 +26,35 @@ export default defineConfig(({ mode }) => {
     }
     return content;
   };
+  let icons = null;
+  const loadIcons = () =>
+    (icons ??= buildSiteIcons({
+      api,
+      name: 'QUIMAGLET OFFICIAL STUDIO',
+      shortName: 'quimaglet',
+    }));
 
   return {
     plugins: [
       {
         name: 'quimaglet-seo',
+        // 開発サーバーでもサイト直下のアイコンを返す
+        configureServer(server) {
+          server.middlewares.use(async (req, res, next) => {
+            const name = (req.url ?? '').split('?')[0].slice(1);
+            const ext = name.slice(name.lastIndexOf('.'));
+            if (!['favicon.ico', 'favicon-96x96.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'site.webmanifest'].includes(name)) return next();
+            const files = await loadIcons();
+            res.setHeader('Content-Type', ICON_TYPES[ext]);
+            res.end(files[name]);
+          });
+        },
         async transformIndexHtml(html) {
           const doc = await load();
           const head = seoHeadHtml(doc.site, { members: doc.members ?? [], image: api ? `${api}/site/og-image` : '' });
           const desc = seoFields(doc.site).description.replace(/&/g, '&amp;').replace(/</g, '&lt;');
           return html
+            .replace(/<!-- icons:start -->[\s\S]*?<!-- icons:end -->/, ICON_LINKS)
             .replace(/<!-- seo:start -->[\s\S]*?<!-- seo:end -->/, `<!-- seo:start -->\n    ${head}\n    <!-- seo:end -->`)
             .replace('<p class="sr-only" id="site-desc"></p>', `<p class="sr-only" id="site-desc">${desc}</p>`);
         },
@@ -40,6 +62,9 @@ export default defineConfig(({ mode }) => {
         async generateBundle() {
           const doc = await load();
           this.emitFile({ type: 'asset', fileName: 'humans.txt', source: humansTxt(doc.site) });
+          for (const [fileName, source] of Object.entries(await loadIcons())) {
+            this.emitFile({ type: 'asset', fileName, source });
+          }
           const today = new Date().toISOString().slice(0, 10);
           this.emitFile({
             type: 'asset',
