@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MIRROR_REFRESH } from './floorMirror.js';
 import { gltfLoader } from './gltf.js';
+import { rugLift } from './rug.js';
 
 // 左手前の床に置いた、立体の QUIMAGLET。
 // 文字は public/models/logo-letters.glb（Inter Black を Blender で 1 文字ずつ立体にし、縁を小さく丸めたもの。
@@ -135,6 +136,20 @@ export async function buildFloorLogo(manager) {
   const length = cursor;
   word.add(floorReflection(length, mirrorUniform, word));
 
+  // 中央のラグに掛かった文字は、ラグの上面に載せる（文字の中心がラグの上にあるもの）
+  const seatOnRug = () => {
+    const p = new THREE.Vector3();
+    word.updateMatrix();
+    for (const letter of word.children) {
+      if (!letter.isGroup) continue; // 映り込みの板は床のまま
+      p.set(letter.position.x, 0, letter.position.z).applyMatrix4(word.matrix);
+      const lift = rugLift(p.x, p.z);
+      letter.position.y = lift / word.scale.x;
+      // ラグの上では接地の影を濃く（暗い色の毛足の上でも、文字が載っているのが分かるように）
+      letter.traverse((o) => o.userData.contact && (o.material.opacity = lift ? 1 : 0.9));
+    }
+  };
+
   // 画面の形に合わせて置き直す（横長はそのまま、縦長は手前・斜め・左寄せ）
   let lastKey = null;
   group.userData.update = (t, view) => {
@@ -144,6 +159,10 @@ export async function buildFloorLogo(manager) {
     const key = `${win.halfW.toFixed(4)},${win.halfH.toFixed(4)}`;
     if (key === lastKey) return;
     lastKey = key;
+    layout(win, eye);
+    seatOnRug();
+  };
+  const layout = (win, eye) => {
     if (win.halfW >= win.halfH) {
       // 横長：いつもの場所。ただし横に長い画面では窓の縦が狭く、手前の床が画面の下に切れるので、
       // 文字の足元が画面の下端より上に、左端の Q が画面の左端より内側に見えるまで奥へずらす
@@ -343,6 +362,7 @@ function contactShadow(geo, bb) {
   plane.position.set(x0 + w / 2, 0.004, z0 + d / 2);
   plane.renderOrder = 1;
   plane.userData.noPick = true;
+  plane.userData.contact = true;
   return plane;
 }
 

@@ -12,6 +12,7 @@ import { wallShadow } from './wallShadow.js';
 import { tagHotspot } from './hotspots.js';
 import { buildWallMenu } from './wallMenu.js';
 import { buildFloorLogo } from './floorLogo.js';
+import { buildRug, rugLift } from './rug.js';
 import { buildNewsProjector } from './newsProjector.js';
 import { buildPlanetarium } from './planetarium.js';
 import { nextTask } from './nextTask.js';
@@ -194,6 +195,9 @@ export async function buildStudioRoom(onProgress, contentReady) {
   // 左手前の床に置いた、立体の QUIMAGLET
   group.add(floorLogo);
 
+  // 部屋の中央のラグ
+  group.add(buildRug(textures, roomShape));
+
   // 奥の左右の角に積み上げたブラウン管のタワー。画面は部屋の手前の中央へ向ける
   const towerTarget = new THREE.Vector3(0, 0, -3.5);
   const towerRand = mulberry32(7);
@@ -211,7 +215,7 @@ export async function buildStudioRoom(onProgress, contentReady) {
   });
   group.add(rightTower, leftTower);
   await nextTask();
-  // 大きな物（ソファ・タワー）の周りの床と壁の暗がり
+  // 大きな物（ソファ・中央のブラウン管・タワー）の周りの床（ラグ）と壁の暗がり
   const occ = [
     ...FURNITURE.flatMap((it, i) => (it.occluder ? [[furniture[i], it.occluder]] : [])),
     // タワーが壁に落とす影は wallShadow が形に沿って描くので、壁は薄く
@@ -886,7 +890,8 @@ const FURNITURE = [
   { url: 'models/sofa.glb', x: 0, z: -D + 1.6, rotationY: Math.PI, width: 2.1, fabric: '#6e6a65', occluder: [0.6, 0.45] },
   // 部屋の中央、ソファの手前の床に置いたブラウン管（blown TV 03）。画面をこちらへ向ける
   {
-    url: 'models/crt.glb', x: 0, z: -D + 4.0, rotationY: 0, width: 0.42,
+    // ラグの上に置くので、周りのラグを暗くして（occluder）接地させる
+    url: 'models/crt.glb', x: 0, z: -D + 4.0, rotationY: 0, width: 0.42, occluder: [0.8, 0],
     screen: { x0: -0.3, x1: 0.3, y0: 0.31, y1: 0.82 },
     focus: { id: 'tv', label: 'TV' },
   },
@@ -1018,7 +1023,8 @@ async function loadFurniture(manager) {
     const a = below.getCenter(new THREE.Vector3());
     const b = box.getCenter(new THREE.Vector3());
     const off = item.onOffset ?? {};
-    groups[i].position.set(a.x - b.x, below.max.y - box.min.y + (off.y ?? 0), a.z - b.z + (off.z ?? 0));
+    const lift = groups[FURNITURE.findIndex((f) => f.url === item.on)].position.y; // 下の家具がラグの上なら、その分
+    groups[i].position.set(a.x - b.x, lift + below.max.y - box.min.y + (off.y ?? 0), a.z - b.z + (off.z ?? 0));
   });
   return groups;
 }
@@ -1045,6 +1051,9 @@ function place(model, item) {
 
   const group = new THREE.Group();
   group.add(model);
+  // ラグの上に置く物は、ラグの厚みの分だけ持ち上げる（接地の影ごと）
+  const lift = item.wall || item.on ? 0 : rugLift(item.x, item.z);
+  group.position.y = lift;
   if (item.wall) {
     model.updateMatrixWorld(true);
     group.add(wallHanger(modelBox(model)));
@@ -1055,11 +1064,18 @@ function place(model, item) {
   if (item.mirror) {
     model.updateMatrixWorld(true);
     const placed = modelBox(model);
-    group.add(footprintShadow(placed), floorMirror(model, placed, item.mirror === true ? {} : item.mirror));
+    group.add(footprintShadow(placed));
+    // ラグの上では映り込まない（毛足のある布は艶がない）
+    if (!lift) group.add(floorMirror(model, placed, item.mirror === true ? {} : item.mirror));
   } else if (!item.on && !item.wall) {
     // 上に載せる物は、床用の接地影を付けない（下の家具の中に埋もれる）
     const center = box.getCenter(new THREE.Vector3());
     group.add(contactShadow(box, item.x + center.x, item.z + center.z));
+    // ラグの上では、毛足に沈んだ底の輪郭に沿って、濃い接地の影も落とす
+    if (lift) {
+      model.updateMatrixWorld(true);
+      group.add(footprintShadow(modelBox(model), { spread: 0.035, opacity: 1 }));
+    }
   }
   if (item.focus) group.userData.focus = item.focus;
   if (item.member && item.chip) {
@@ -1067,7 +1083,7 @@ function place(model, item) {
     // chip.narrow: 縦長の画面では別の所に置く（縦長の置き方で動く物と重ならないように）
     const put = () => {
       const at = item.chip.narrow && innerWidth / innerHeight < NARROW_ASPECT ? item.chip.narrow : item.chip;
-      chip.position.set(at.x, 0, at.z);
+      chip.position.set(at.x, rugLift(at.x, at.z) - lift, at.z); // ラグの上なら、ラグの上面に置く
       // チップの光の出る向き（楽器の方を少し向く）
       chip.rotation.y = Math.atan2(item.x - at.x, item.z - at.z);
       chip.userData.turn = at.turn ?? 0;
@@ -1836,6 +1852,8 @@ async function loadTextures(manager) {
     pavingAlbedo: ['paving_albedo.ktx2', true],
     pavingNormal: ['paving_normal.ktx2'],
     pavingRough: ['paving_roughness.ktx2'],
+    rugAlbedo: ['rug_albedo.ktx2', true],
+    rugNormal: ['rug_normal.ktx2'],
   };
   const entries = await Promise.all(
     Object.entries(files).map(async ([key, [name, srgb]]) => [key, await load(name, srgb)]),
