@@ -33,45 +33,182 @@ export function seoFields(site = {}) {
   };
 }
 
+// 公式の外部ページの URL から、共有したときに付く追跡用の文字（?si=… ?utm_source=… など）を外す
+const TRACKING = /^(utm_\w+|si|rpxt|igsh|igshid|fbclid|gclid|feature|ref|ref_src)$/i;
+export function cleanUrl(raw) {
+  try {
+    const u = new URL(raw);
+    for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k);
+    u.hash = '';
+    return u.toString().replace(/\?$/, '');
+  } catch {
+    return '';
+  }
+}
+const urlKey = (u) => u.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '').toLowerCase();
+
+// 公式の外部ページ（サイト設定の「公式リンク」と Contact の本文の URL を合わせ、重複を除く）
+export function officialLinks(site, pages = {}) {
+  const urls = [...seoFields(site).sameAs, ...(String(pages?.contact?.body ?? '').match(/https?:\/\/[^\s<>"）)]+/g) ?? [])];
+  const seen = new Set();
+  return urls.map(cleanUrl).filter((u) => u && !seen.has(urlKey(u)) && seen.add(urlKey(u)));
+}
+
+// Works の本文（「1st single『入水』（2024.07）」の下に URL が並ぶ形）から作品の一覧を読む
+export function parseWorks(body) {
+  return String(body ?? '')
+    .split(/\n\s*\n/)
+    .map((block) => {
+      const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
+      const m = lines[0]?.match(/^(.*?)[『「](.+?)[』」]\s*[（(]\s*(\d{4})(?:[./-](\d{1,2}))?/);
+      if (!m) return null;
+      const urls = lines.slice(1).map((l) => l.match(/https?:\/\/\S+/)?.[0]).filter(Boolean).map(cleanUrl);
+      return {
+        kind: m[1].trim(),
+        name: m[2].trim(),
+        date: m[4] ? `${m[3]}-${m[4].padStart(2, '0')}` : m[3],
+        urls,
+      };
+    })
+    .filter(Boolean);
+}
+
+const BAND_ID = `${SITE_URL}#band`;
+const SITE_ID = `${SITE_URL}#website`;
+// 構造化データの画像はこのドメインに置いたもの（公開するときに vite.config.js が書き出す）
+export const LOGO_URL = `${SITE_URL}icon-512.png`;
+export const SHARE_IMAGE_URL = `${SITE_URL}share-image.jpg`;
+
 // 構造化データ（Google などが読む、サイトとバンドの説明）
-export function structuredData(site, { members = [], image = '' } = {}) {
+export function structuredData(site, { members = [], pages = {} } = {}) {
   const f = seoFields(site);
   const creator = { '@type': 'Person', name: f.author };
+  const email = String(pages?.contact?.body ?? '').match(/[\w.+-]+@[\w-]+\.[\w.-]+/)?.[0];
+  const sameAs = officialLinks(site, pages);
+  const works = parseWorks(pages?.works?.body);
   return [
     {
       '@context': 'https://schema.org',
       '@type': 'WebSite',
-      name: f.title,
+      '@id': SITE_ID,
+      // 検索結果に出るサイト名
+      name: 'quimaglet',
+      alternateName: ['きまぐれ', 'QUIMAGLET', 'QUIMAGLET OFFICIAL STUDIO', f.title],
       url: SITE_URL,
       inLanguage: 'ja',
       description: f.description,
+      publisher: { '@id': BAND_ID },
       author: creator,
       creator,
     },
     {
       '@context': 'https://schema.org',
       '@type': 'MusicGroup',
+      '@id': BAND_ID,
       name: 'quimaglet',
-      alternateName: ['きまぐれ', 'QUIMAGLET'],
+      alternateName: ['きまぐれ', 'キマグレ', 'QUIMAGLET'],
       url: SITE_URL,
       description: f.description,
+      foundingDate: '2023',
       foundingLocation: { '@type': 'Place', name: '神奈川県相模原市' },
-      ...(image ? { image } : {}),
+      genre: ['Pop', 'Alternative', 'Jazz', 'Bossa Nova', 'Indie'],
+      logo: LOGO_URL,
+      image: SHARE_IMAGE_URL,
+      ...(email ? { email } : {}),
       ...(members.length
         ? {
+            // バンドの中での担当は OrganizationRole で書く（Person には roleName が無い）
             member: members
               .filter((m) => m?.name)
               .map((m) => ({
-                '@type': 'Person',
-                name: m.name,
-                ...(m.nameEn ? { alternateName: m.nameEn } : {}),
+                '@type': 'OrganizationRole',
                 ...(m.part ? { roleName: m.part } : {}),
+                member: {
+                  '@type': 'Person',
+                  name: m.name,
+                  ...(m.nameEn ? { alternateName: m.nameEn } : {}),
+                  ...(m.roles ? { jobTitle: m.roles } : {}),
+                },
               })),
           }
         : {}),
-      ...(f.sameAs.length ? { sameAs: f.sameAs } : {}),
+      ...(works.length
+        ? {
+            track: works.map((w) => ({
+              '@type': 'MusicRecording',
+              name: w.name,
+              datePublished: w.date,
+              byArtist: { '@id': BAND_ID },
+              ...(w.urls[0] ? { url: w.urls[0] } : {}),
+              ...(w.urls.length > 1 ? { sameAs: w.urls.slice(1) } : {}),
+            })),
+          }
+        : {}),
+      ...(sameAs.length ? { sameAs } : {}),
     },
   ];
+}
+
+// 検索エンジンが読む本文（About・Works・News・Members・Goods・Contact）。画面は 3D の部屋なので、
+// 同じ文章を見えない形で HTML に置く（読み上げでもそのまま読める）。公開するときに vite.config.js が書き込む
+const bodyText = (text) =>
+  String(text ?? '')
+    .trim()
+    .split(/\n\s*\n/)
+    .map((p) => `<p>${p.split('\n').map(linkify).join('<br />')}</p>`)
+    .join('');
+function linkify(line) {
+  return esc(line).replace(/https?:\/\/[^\s<>"）)]+/g, (u) => {
+    const href = cleanUrl(u.replace(/&amp;/g, '&'));
+    return href ? `<a href="${esc(href)}" rel="noopener">${u}</a>` : u;
+  });
+}
+export function seoBodyHtml(doc = {}) {
+  const pages = doc.pages ?? {};
+  const out = [];
+  const section = (id, title, html) => html && out.push(`<section id="seo-${id}"><h2>${esc(title)}</h2>${html}</section>`);
+  section('about', pages.about?.title || 'About', bodyText(pages.about?.main));
+  const members = (doc.members ?? []).filter((m) => m?.name);
+  section(
+    'members',
+    'Members',
+    members.length
+      ? `<ul>${members
+          .map(
+            (m) =>
+              `<li><h3>${esc(m.name)}${m.nameEn ? ` (${esc(m.nameEn)})` : ''}</h3>` +
+              `<p>${[m.part, m.roles].filter(Boolean).map(esc).join(' / ')}</p>${m.bio ? `<p>${esc(m.bio)}</p>` : ''}</li>`,
+          )
+          .join('')}</ul>`
+      : '',
+  );
+  section('works', pages.works?.title || 'Works', bodyText(pages.works?.body));
+  const news = (doc.news ?? []).filter((n) => n?.title);
+  section(
+    'news',
+    'News',
+    news.length
+      ? news
+          .map(
+            (n) =>
+              `<article><h3>${esc(n.title)}</h3>${n.date ? `<p><time>${esc(n.date)}</time></p>` : ''}${bodyText(n.body)}</article>`,
+          )
+          .join('')
+      : '',
+  );
+  const goods = (pages.goods?.items ?? []).filter((g) => g?.name);
+  section(
+    'goods',
+    pages.goods?.title || 'Goods',
+    bodyText(pages.goods?.body) +
+      (goods.length
+        ? `<ul>${goods
+            .map((g) => `<li>${esc(g.name)}${[g.price, g.status].filter(Boolean).map((x) => ` ${esc(x)}`).join('')}${g.note ? ` — ${esc(g.note)}` : ''}</li>`)
+            .join('')}</ul>`
+        : ''),
+  );
+  section('contact', pages.contact?.title || 'Contact', bodyText(pages.contact?.body));
+  return out.length ? `<div class="sr-only" id="seo-content">${out.join('')}</div>` : '';
 }
 
 // <head> に書く meta の一覧（[属性名, 値, content]）

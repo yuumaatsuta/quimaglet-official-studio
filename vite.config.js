@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { defineConfig, loadEnv } from 'vite';
-import { SITE_URL, humansTxt, seoFields, seoHeadHtml } from './src/seo.js';
+import { SITE_URL, humansTxt, seoBodyHtml, seoFields, seoHeadHtml } from './src/seo.js';
 import { ICON_LINKS, buildSiteIcons } from './scripts/lib/siteIcons.mjs';
 
 const ICON_TYPES = { '.ico': 'image/x-icon', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
@@ -33,6 +33,20 @@ export default defineConfig(({ mode }) => {
       name: 'QUIMAGLET OFFICIAL STUDIO',
       shortName: 'quimaglet',
     }));
+  // 構造化データの画像（src/seo.js の SHARE_IMAGE_URL）。管理画面のサムネイルを、このドメインの /share-image.jpg に書き出す
+  const loadShareImage = async () => {
+    const { default: sharp } = await import('sharp');
+    let src;
+    try {
+      const res = await fetch(`${api}/site/og-image`, { signal: AbortSignal.timeout(10000) });
+      if (!res.ok) throw new Error(String(res.status));
+      src = Buffer.from(await res.arrayBuffer());
+    } catch (err) {
+      console.warn(`[seo] 管理画面のサムネイルを読めなかったので public/og-image.jpg を使います（${err.message}）`);
+      src = readFileSync('public/og-image.jpg');
+    }
+    return sharp(src).flatten({ background: '#000000' }).jpeg({ quality: 85, mozjpeg: true }).toBuffer();
+  };
 
   return {
     plugins: [
@@ -51,10 +65,11 @@ export default defineConfig(({ mode }) => {
         },
         async transformIndexHtml(html) {
           const doc = await load();
-          const head = seoHeadHtml(doc.site, { members: doc.members ?? [], image: api ? `${api}/site/og-image` : '' });
+          const head = seoHeadHtml(doc.site, { members: doc.members ?? [], pages: doc.pages ?? {} });
           const desc = seoFields(doc.site).description.replace(/&/g, '&amp;').replace(/</g, '&lt;');
           return html
             .replace(/<!-- icons:start -->[\s\S]*?<!-- icons:end -->/, ICON_LINKS)
+            .replace(/<!-- seo-body:start -->[\s\S]*?<!-- seo-body:end -->/, () => seoBodyHtml(doc))
             .replace(/<!-- seo:start -->[\s\S]*?<!-- seo:end -->/, `<!-- seo:start -->\n    ${head}\n    <!-- seo:end -->`)
             .replace('<p class="sr-only" id="site-desc"></p>', `<p class="sr-only" id="site-desc">${desc}</p>`);
         },
@@ -65,6 +80,7 @@ export default defineConfig(({ mode }) => {
           for (const [fileName, source] of Object.entries(await loadIcons())) {
             this.emitFile({ type: 'asset', fileName, source });
           }
+          this.emitFile({ type: 'asset', fileName: 'share-image.jpg', source: await loadShareImage() });
           const today = new Date().toISOString().slice(0, 10);
           this.emitFile({
             type: 'asset',

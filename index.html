@@ -69,6 +69,8 @@
       <h1 class="sr-only">quimaglet ~きまぐれ~ 公式サイト — QUIMAGLET OFFICIAL STUDIO</h1>
       <!-- 検索エンジンと読み上げ向けのサイトの説明（管理画面の「サイト設定」の説明文。src/seo.js が書き換える） -->
       <p class="sr-only" id="site-desc"></p>
+      <!-- 検索エンジンと読み上げ向けの本文（About・Members・Works・News・Goods・Contact。公開するときに vite.config.js が src/seo.js の seoBodyHtml で書き込む） -->
+      <!-- seo-body:start --><!-- seo-body:end -->
       <p class="sr-only" id="immerse-desc">IMMERSE を押すと、マウスの動きや端末の傾きで部屋を見回せます。</p>
       <button type="button" id="immerse" class="immerse" aria-pressed="false" aria-describedby="immerse-desc">
         <svg viewBox="0 0 24 24" aria-hidden="true">

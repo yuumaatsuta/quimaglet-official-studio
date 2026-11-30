@@ -108,7 +108,7 @@ export async function loadContent(timeoutMs = 4000) {
 
 export function applyContent(data) {
   // 検索エンジン・SNS 向けの設定（タイトル・説明文など）。管理画面で変えた後、まだ公開し直していなくても反映する
-  applySeo(data?.site, { members: data?.members ?? [] });
+  applySeo(data?.site, { members: data?.members ?? [], pages: data?.pages ?? {} });
   const pages = data?.pages ?? {};
   for (const id of ['works', 'contact']) {
     const page = pages[id];
