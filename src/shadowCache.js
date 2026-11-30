@@ -164,12 +164,14 @@ export function createLightGate(renderer, scene, camera, { offDelay = 1, targets
     prepare(name) {
       collect();
       const g = groups.get(name);
-      if (!g || g.shown || busy) return;
+      if (!g || g.shown) return true;
+      if (busy) return false; // 今は組み立てられない（あとでもう一度呼ぶ）
       // できあがるまでは、ほかの切り替えをしない（裏の組み立てに、新しい組み立てを重ねない）
       busy = true;
       compileWith(g, true)
         .then(() => allReady(renderer))
         .then(() => (busy = false));
+      return true;
     },
     update(dt) {
       if (frame++ % 120 === 0) collect();

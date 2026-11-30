@@ -840,7 +840,7 @@ function hitRobot(x, y) {
   return robotRay.intersectObject(room.robot.object, true).some((h) => h.object.isMesh && isPickable(h.object));
 }
 
-// 夜の月（触れると星空を映す・消す）
+// 夜のシールド（触れると部屋の明かりが点く・消える）と月（触れると星空を映す・消す）
 function hitMoon(x, y) {
   const sky = room.planetarium;
   if (!sky?.active) return false;
@@ -888,7 +888,8 @@ const focusGoods = act(async (i) => {
 const openLink = act((url) => window.open(url, '_blank', 'noopener'), 1);
 const closeGoodsTap = act(() => closeGoods());
 const openNewsTap = act((i) => openNews(i));
-const toggleSky = act(() => room.planetarium.toggle(), 1.2);
+// シールドは点けたり消したりしやすく短めに（月は toggle の中で、星の切り替えが落ち着くまで受け付けない）
+const toggleSky = act(() => room.planetarium.toggle(), 0.6);
 // ロボットを押したときは跳ねるだけなので、ほかの操作は止めない（跳ね直しだけ少し間を空ける）
 let pokedAt = 0;
 function poke() {
@@ -1254,7 +1255,9 @@ const resolution = fixedRes
 
 // 日差しの影は、影を落とす物が動いたときだけ描き直す（shadowCache.js）
 const shadowCache = createShadowCache(renderer, scene);
-let lightsPrepared = false;
+const lightsToPrepare = ['room', 'sky'];
+let roomLightsSeen = false;
+let roomLightsRecapture = 0;
 let settled = false;
 let settledFor = 0;
 // 光を切り替えたら、すぐ影を描き直す（影を描くシェーダーも光の数で変わる。裏の組み立てが終わった今なら、すぐ組み立てられる）
@@ -1312,11 +1315,19 @@ renderer.setAnimationLoop((now) => {
     }
   }
   // 夜なら、プラネタリウムの光を点けた形のシェーダーを用意しておく（月を押したときに止まらないように）
-  if (settled && room.planetarium?.night && !lightsPrepared) {
-    lightsPrepared = true;
-    lightGate.prepare('sky');
+  // 部屋の明かり（シールドで点ける）と星の光の両方。1 つずつ順に（裏の組み立てを重ねない）
+  if (settled && room.planetarium?.night && lightsToPrepare.length && lightGate.prepare(lightsToPrepare[0])) {
+    lightsToPrepare.shift();
   }
   lightGate.update(dt);
+  // 部屋の明かり（シールド）を点けた・消したら、明滅が落ち着いてから周囲を撮り直す
+  // （金属のプラグや床の映り込みに、オレンジの明かりが映る・消える）
+  const lightsOn = !!room.planetarium?.lightsOn;
+  if (lightsOn !== roomLightsSeen) {
+    roomLightsSeen = lightsOn;
+    roomLightsRecapture = lightsOn ? 1.0 : 0.4;
+  }
+  if (roomLightsRecapture > 0 && (roomLightsRecapture -= dt) <= 0) captureEnvironment(true);
   shadowCache.update();
   if (perf && renderer.shadowMap.needsUpdate) perf.shadowUpdates = (perf.shadowUpdates ?? 0) + 1;
   renderer.render(scene, camera);
@@ -1341,6 +1352,15 @@ requestAnimationFrame(() => {
 // ?shutter=0.4 のように開き具合を固定することもできる（見た目の確認用）
 // ?stars のように付けると、夜の月が下りたら星空を映す（見た目の確認用）
 if (new URLSearchParams(location.search).has('stars')) {
+  const wait = setInterval(() => {
+    room.planetarium?.skipToMoon();
+    if (!room.planetarium?.active) return;
+    room.planetarium.toggle(true);
+    clearInterval(wait);
+  }, 300);
+}
+// ?lights のように付けると、夜のシールドが垂れたら部屋の明かりを点ける（見た目の確認用）
+if (new URLSearchParams(location.search).has('lights')) {
   const wait = setInterval(() => {
     if (!room.planetarium?.active) return;
     room.planetarium.toggle(true);

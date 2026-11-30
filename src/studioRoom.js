@@ -187,6 +187,7 @@ export async function buildStudioRoom(onProgress, contentReady) {
     ceilingY: H,
     halfWidth: W / 2,
     backZ: -D,
+    ledgeY: LEDGE_Y - 0.12,
     keepClear: [wallMenu.group, newsProjector.group],
     root: group,
   });

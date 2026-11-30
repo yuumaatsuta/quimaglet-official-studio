@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { loadKTX2 } from './gltf.js';
+import { PLUG_LENGTH, buildCable, buildHint, buildRoomLights, buildSparks } from './lightCable.js';
 
-// 夜になると、画面の手前に天井から月が 1 つ下りてくる。月はふだん青く弱い、今にも消えそうな光。
+// 夜になると、まず画面の手前に天井からギター用のシールド（ケーブル）が垂れてくる。そばに手書きの白い矢印と「Light」。
+// 触れるたびにバチバチと火花が散って、部屋の淡いオレンジの明かりと左の壁の間接照明が点く・消える（lightCable.js）。
+// 何度か点けたり消したりしていると、あるときシールドが天井へ引っ張り上げられ、代わりに満月が下りてくる。
+// 月で星空を映して、もう一度触れて消すと、月は天井へ戻り、またシールドが垂れてくる。
+//
+// 月：月はふだん青く弱い、今にも消えそうな光。
 // 触れると月の色（黄色）にじんわり光り、カメラの後ろのプロジェクターから部屋じゅうに星空を映す（プラネタリウム）。
 // 同時にカメラの真上の小さな明かりが点き、手前のロボットと床の文字がうっすら見える。
 // 星空の間はシャッターを閉めて部屋を暗くする（main.js）。もう一度触れると青い光に戻り、星も消えてシャッターが開く。触れると振り子のようにゆらりと揺れる。朝になると月は天井へ戻る
@@ -29,6 +35,14 @@ const SKY = {
   dim: 0.8, // 星を映している間、蛍光灯と回り込む光をどれだけ落とすか（0〜1）
   swing: 0.09, // 触れたときの振り子の振れ幅（ラジアン）
   swingDamping: 0.55, // 振り子の揺れのおさまる速さ
+  // シールド
+  cableSwing: 0.16, // 触れたときの振り子の振れ幅（ラジアン）
+  yankAfter: 3, // この回数目の操作から、引っ張り上げられることがある
+  yankChance: 0.3, // 引っ張り上げられる確からしさ（1 回ごと）
+  yankSure: 7, // この回数目には必ず引っ張り上げられる
+  yankWait: 0.5, // 触れてから引っ張り上げられるまで（火花が散る間）
+  yankSeconds: 0.7, // 天井へ引き上げられるまでの時間
+  backAfter: 3, // 星を消してから、月が上がり始めるまで
 };
 
 const FAINT = new THREE.Color('#4f7dff'); // ふだんの青い弱い光
@@ -36,7 +50,8 @@ const MOON = new THREE.Color('#ffd36a'); // 触れたあとの月の色
 
 // ceilingY / halfWidth / backZ: 天井の高さ・部屋の幅の半分・奥の壁の z。
 // keepClear: 重ねたくない物（メニューの落書き・お知らせの投影）。root: 部屋の group
-export function buildPlanetarium({ ceilingY, halfWidth, backZ, keepClear, root }) {
+// ledgeY: 左の壁の出っ張り（コンクリートの棚）の下面の高さ（間接照明を付ける）
+export function buildPlanetarium({ ceilingY, halfWidth, backZ, ledgeY, keepClear, root }) {
   const group = new THREE.Group();
 
   // ---------- 月 ----------
@@ -95,6 +110,22 @@ export function buildPlanetarium({ ceilingY, halfWidth, backZ, keepClear, root }
   // 星を映すときだけ点く光（'sky'）とは別の組にする（夜に起動するとき、星の光まで入れてシェーダーを組み立てずに済む）
   glowLight.userData.gate = 'moon';
 
+  // ---------- 明かりのスイッチのシールド・手書きの案内・火花・部屋の明かり ----------
+
+  const lamp = buildCable();
+  lamp.pivot.visible = false;
+  // 周囲を撮るとき（main.js の captureEnvironment）は隠す。プラグに自分自身が映り込まないように
+  lamp.pivot.userData.mirror = true;
+  group.add(lamp.pivot);
+  const hint = buildHint();
+  group.add(hint);
+  const sparks = buildSparks();
+  sparks.group.userData.mirror = true;
+  group.add(sparks.group);
+  const roomLights = buildRoomLights({ wallX: -halfWidth, ledgeY, z0: backZ, z1: 0, ceilingY });
+  group.add(roomLights.group);
+  const tipAt = () => lamp.tip.getWorldPosition(new THREE.Vector3());
+
   // ---------- 星を映すプロジェクター（カメラの後ろ）と、手元の明かり（カメラの真上） ----------
 
   // 星空の画像は、実際の星表から作ったもの（tools/gen-starsky.mjs）。
@@ -147,6 +178,8 @@ export function buildPlanetarium({ ceilingY, halfWidth, backZ, keepClear, root }
 
   let cableLength = 1;
   let omega = 2; // 振り子の角振動数（ひもの長さで決まる）
+  let lampLength = 1;
+  let lampOmega = 2;
   function layout(eye, win) {
     const k = (eye.z - SKY.moonZ) / (eye.z - win.cz);
     const p = new THREE.Vector3();
@@ -168,6 +201,10 @@ export function buildPlanetarium({ ceilingY, halfWidth, backZ, keepClear, root }
     pivot.position.set(p.x, ceilingY, p.z);
     cableLength = ceilingY - (p.y + R + 0.012);
     omega = Math.sqrt(9.8 / (cableLength + R));
+    // シールドは同じ所に、プラグの真ん中が月の中心の高さに来るまで垂らす
+    lamp.pivot.position.copy(pivot.position);
+    lampLength = ceilingY - p.y - PLUG_LENGTH / 2;
+    lampOmega = Math.sqrt(9.8 / (lampLength + PLUG_LENGTH / 2));
 
     // プロジェクターは目の少し上・後ろから、奥の壁の中央へ向ける
     projector.position.set(eye.x, Math.min(ceilingY - 0.3, eye.y + 0.45), eye.z + 1.6);
@@ -185,6 +222,18 @@ export function buildPlanetarium({ ceilingY, halfWidth, backZ, keepClear, root }
   let power = 0; // 星の点き具合 0〜1
   let warm = 0; // 月の光 0 = 青く弱い、1 = 月の色
   let swingT = -1; // 触れてからの時間（< 0 なら揺れていない）
+  // 'cable'：シールドが垂れている（明かりのスイッチ）/ 'yank'：引っ張り上げられている / 'moon'：月が下りている
+  let stage = 'cable';
+  let lampDrop = 0; // シールド 0 = 天井の中、1 = 垂れきった
+  let lampSwingT = -1;
+  let taps = 0; // シールドに触れた回数（引っ張り上げられたら 0 に戻す）
+  let yankWait = 0;
+  let backTimer = 0; // 星を消してから、シールドに戻るまで
+  let skyAt = -Infinity; // 最後に星を切り替えた時刻
+  let hintLevel = 0;
+  const eyeDir = new THREE.Vector3();
+  const side = new THREE.Vector3();
+  const plugAt = new THREE.Vector3();
   let lastKey = null;
   let lastT = 0;
   const axis = new THREE.Vector3();
@@ -202,13 +251,65 @@ export function buildPlanetarium({ ceilingY, halfWidth, backZ, keepClear, root }
     if (!view?.win || !view?.eye) return;
     const key = `${view.win.halfW.toFixed(3)},${view.win.halfH.toFixed(3)}`;
     // 置き場所を探す（部屋に線を何本も飛ばすので重い）のは、月を下ろすときだけ。昼は探さない
-    if (key !== lastKey && (night || drop > 0)) {
+    if (key !== lastKey && (night || drop > 0 || lampDrop > 0)) {
       lastKey = key;
       layout(view.eye, view.win);
     }
 
+    // ---- シールド ----
+    if (stage === 'yank') {
+      // 火花が散ってから、天井へ一気に引き上げられる
+      if (yankWait > 0) yankWait -= dt;
+      else lampDrop = Math.max(0, lampDrop - dt / SKY.yankSeconds);
+      if (lampDrop === 0) stage = 'moon';
+    } else {
+      // 月が天井へ戻りきってから垂れてくる
+      const lampGoal = night && stage === 'cable' && drop < 0.02 ? 1 : 0;
+      if (lampDrop !== lampGoal) lampDrop = THREE.MathUtils.clamp(lampDrop + (lampGoal ? dt : -dt * 1.4) / SKY.dropSeconds, 0, 1);
+    }
+    if (stage === 'moon' && !on && backTimer > 0) {
+      backTimer -= dt;
+      if (backTimer <= 0) stage = 'cable';
+    }
+    if (!night || stage !== 'cable') roomLights.set(false);
+    lamp.pivot.visible = lampDrop > 0;
+    const lampReach = lampLength * (stage === 'yank' ? lampDrop * lampDrop : easeOutBack(lampDrop));
+    lamp.setReach(lampReach);
+    lamp.plug.rotation.y = t * 0.2; // 吊られたプラグがゆっくり回る
+    let lampZ = Math.sin(t * lampOmega) * 0.008;
+    let lampX = Math.cos(t * lampOmega * 0.91) * 0.005;
+    if (stage === 'yank' && yankWait > 0) lampZ += Math.sin(t * 70) * 0.01; // 引っ張られる前に震える
+    if (lampSwingT >= 0) {
+      lampSwingT += dt;
+      const a = SKY.cableSwing * Math.exp(-lampSwingT * SKY.swingDamping);
+      lampZ += a * Math.sin(lampSwingT * lampOmega);
+      lampX += a * 0.35 * Math.sin(lampSwingT * lampOmega * 0.97);
+      if (a < 0.0005) lampSwingT = -1;
+    }
+    lamp.pivot.rotation.z = lampZ;
+    lamp.pivot.rotation.x = lampX;
+    sparks.update(dt);
+    roomLights.update(dt);
+    lamp.setShine(roomLights.level);
+
+    // 手書きの矢印と「Light」：プラグの右（目から見て）に浮かべ、目の方を向ける。明かりが消えている間だけ出す
+    const showHint = stage === 'cable' && lampDrop > 0.95 && !roomLights.on;
+    hintLevel = THREE.MathUtils.clamp(hintLevel + (showHint ? dt / 0.6 : -dt / 0.3), 0, 1);
+    hint.visible = hintLevel > 0;
+    if (hint.visible) {
+      lamp.plug.getWorldPosition(plugAt);
+      plugAt.y -= PLUG_LENGTH * 0.5;
+      eyeDir.subVectors(plugAt, view.eye).normalize();
+      side.crossVectors(eyeDir, THREE.Object3D.DEFAULT_UP).normalize();
+      plugAt.addScaledVector(side, 0.28);
+      plugAt.y += 0.06 + Math.sin(t * 1.6) * 0.012;
+      hint.position.copy(group.worldToLocal(plugAt));
+      hint.lookAt(view.eye);
+      hint.material.opacity = 0.92 * hintLevel;
+    }
+
     // 月が下りる・上がる。止まり際に少し弾む
-    const goal = night ? 1 : 0;
+    const goal = night && stage === 'moon' && yankWait <= 0 ? 1 : 0;
     if (drop !== goal) drop = THREE.MathUtils.clamp(drop + (goal ? dt : -dt * 1.4) / SKY.dropSeconds, 0, 1);
     pivot.visible = drop > 0;
     const reach = cableLength * easeOutBack(drop);
@@ -262,21 +363,56 @@ export function buildPlanetarium({ ceilingY, halfWidth, backZ, keepClear, root }
   return {
     group,
     // 押せる所（月）。main.js のクリック判定に使う
-    hitTargets: [moon],
+    hitTargets: [moon, lamp.hit],
     setNight(value) {
       if (value === night) return;
       night = value;
-      if (!night) on = false;
+      if (!night) {
+        on = false;
+        stage = 'cable';
+        taps = 0;
+      }
     },
     // instant: 待たずにすぐ映す（確認用）
     toggle(instant = false) {
-      if (!(night && drop > 0.6)) return;
+      if (stage === 'cable') {
+        if (!(night && lampDrop > 0.6)) return;
+        taps++;
+        lampSwingT = 0;
+        // 何度か点けたり消したりしていると、あるとき引っ張り上げられて、月が下りてくる
+        if (!instant && taps >= SKY.yankAfter && (taps >= SKY.yankSure || Math.random() < SKY.yankChance)) {
+          taps = 0;
+          stage = 'yank';
+          yankWait = SKY.yankWait;
+          roomLights.set(false);
+          sparks.fire(tipAt, true);
+          return;
+        }
+        roomLights.set(!roomLights.on, instant);
+        if (roomLights.on && !instant) sparks.fire(tipAt);
+        return;
+      }
+      if (!(stage === 'moon' && night && drop > 0.6)) return;
+      // 星を映すとシャッターと光が切り替わるので、続けて押されても少し待つ
+      if (!instant && lastT - skyAt < 1.2) return;
+      skyAt = lastT;
       on = !on;
       swingT = 0;
       if (instant) power = warm = on ? 1 : 0;
+      // 星を消したら、しばらくして月は天井へ戻り、またシールドが垂れてくる
+      backTimer = on ? 0 : SKY.backAfter;
+    },
+    // すぐに月の番にする（確認用：?stars）
+    skipToMoon() {
+      stage = 'moon';
+      lampDrop = 0;
+      yankWait = 0;
     },
     get active() {
-      return night && drop > 0.6;
+      return night && ((stage === 'cable' && lampDrop > 0.6) || (stage === 'moon' && drop > 0.6));
+    },
+    get lightsOn() {
+      return roomLights.on;
     },
     get night() {
       return night;
