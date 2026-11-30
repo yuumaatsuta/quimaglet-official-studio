@@ -18,7 +18,7 @@ const PIECES = {
     h: 2102,
     ink: [[2532, 4, 345, 713], [1613, 801, 1252, 102], [4, 963, 2863, 347], [37, 1395, 2833, 491], [40, 1971, 2829, 131]],
   },
-  // 埋め草：画面が横に広く、美月さんと瑛太さんの塊が離れすぎたときだけ、そのあいだに出す（you弑me の一節）
+  // 埋め草：画面が横に広く、美月さんと英汰さんの塊が離れすぎたときだけ、そのあいだに出す（you弑me の一節）
   lyric: { src: 'about-pc-lyric.webp', w: 1055, h: 2313, fill: true },
 };
 const LYRIC = {
@@ -54,7 +54,7 @@ const TEXT = `
 <p>Responsible for intricate guitar work—blending alternative, jazz, and bossa nova—as well as visual presentation.</p>
 <h3>ba. 内田 泰河（編曲 / グッズ企画・デザイン）</h3>
 <p>With its distinctive melodic lines and memorable phrases, it elevates the ensemble.</p>
-<h3>Key. 浅葉 瑛太（作詞・作曲 / 編曲）</h3>
+<h3>Key. 浅葉 英汰（作詞・作曲 / 編曲）</h3>
 <p>From a young age, I was intensely preoccupied with the question of why we live, and I went through life harboring a persistent, underlying sense of fear. In hindsight, I realize I grew up in a rather "cushy" environment—one where "happiness" was always close at hand. My family background, in fact, allowed me to take for granted a wide range of experiences. Above all, it was the opportunity to learn the piano that, I believe, shaped me into the musician I am today.</p>
 <p>Through the various failures I experienced during my student years, I came to realize that I am, in essence, "nobody"—someone who simply happened to be born to exceptional parents capable of bringing happiness into my immediate life. Since then, the very concept of "self-affirmation" has vanished from my vocabulary; at times, I even feel that my life lacks any inherent value. Because I am unable to love myself and have anchored my purpose for living in others, I consider myself a fragile person. I rely solely on the judgment of those around me, and I am frequently tossed about by an unattainable desire—the longing to be someone's "special" person.</p>
 <p>Because I myself constantly live with such a sense of loneliness, I write my songs with the hope that they—infused with my own deepest feelings—will reach others who carry that same loneliness.</p>
@@ -138,7 +138,7 @@ export function createAboutView({ onOpen, onClose, guard = (fn) => fn } = {}) {
     return at;
   }
 
-  // 美月さん（左下）と瑛太さん（右下）のあいだの空き。広ければ一節の絵を置く場所 [x, y, 幅, 高さ] を、狭ければ null を返す。
+  // 美月さん（左下）と英汰さん（右下）のあいだの空き。広ければ一節の絵を置く場所 [x, y, 幅, 高さ] を、狭ければ null を返す。
   // 幅は空きいっぱい（左右のブロックとの距離は保つ）。空きが広いほど、絵を横に引き伸ばす
   function placeLyric(at, k, box) {
     const P = PIECES;

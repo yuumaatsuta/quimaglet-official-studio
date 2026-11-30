@@ -59,7 +59,7 @@ export const DEFAULT_MEMBERS = [
     bio: 'With its distinctive melodic lines and memorable phrases, it elevates the ensemble.', image: 'images/members/taiga.jpg', links: '', instrument: 'bass',
   },
   {
-    name: '浅葉 瑛太', nameEn: 'Eita Asaba', part: 'Keys & Sub Vocal', roles: '作詞・作曲 / 編曲',
+    name: '浅葉 英汰', nameEn: 'Eita Asaba', part: 'Keys & Sub Vocal', roles: '作詞・作曲 / 編曲',
     bio: 'Classical hands, electronic heart.', image: 'images/members/eita.jpg', links: '', instrument: 'keyboard',
   },
 ];
