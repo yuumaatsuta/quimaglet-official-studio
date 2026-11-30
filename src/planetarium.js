@@ -50,8 +50,8 @@ const MOON = new THREE.Color('#ffd36a'); // 触れたあとの月の色
 
 // ceilingY / halfWidth / backZ: 天井の高さ・部屋の幅の半分・奥の壁の z。
 // keepClear: 重ねたくない物（メニューの落書き・お知らせの投影）。root: 部屋の group
-// ledgeY: 左の壁の出っ張り（コンクリートの棚）の下面の高さ（間接照明を付ける）
-export function buildPlanetarium({ ceilingY, halfWidth, backZ, ledgeY, keepClear, root }) {
+// shelfLights: 左の壁のリボンの棚（間接照明。部屋の明かりと一緒に点く。ribbonShelf.js）
+export function buildPlanetarium({ ceilingY, halfWidth, backZ, shelfLights, keepClear, root }) {
   const group = new THREE.Group();
 
   // ---------- 月 ----------
@@ -122,7 +122,7 @@ export function buildPlanetarium({ ceilingY, halfWidth, backZ, ledgeY, keepClear
   const sparks = buildSparks();
   sparks.group.userData.mirror = true;
   group.add(sparks.group);
-  const roomLights = buildRoomLights({ wallX: -halfWidth, ledgeY, z0: backZ, z1: 0, ceilingY });
+  const roomLights = buildRoomLights({ z0: backZ, z1: 0, ceilingY, shelf: shelfLights });
   group.add(roomLights.group);
   const tipAt = () => lamp.tip.getWorldPosition(new THREE.Vector3());
 

@@ -7,7 +7,8 @@ import { buildCrtTower, loadCrtTemplates } from './crtTower.js';
 import { floorMirror, footprintShadow } from './floorMirror.js';
 import { sunBlob } from './shadowCache.js';
 import { mergeStatic } from './mergeStatic.js';
-import { addRoomShade, addShelfShade } from './ambientShade.js';
+import { addRoomShade } from './ambientShade.js';
+import { buildRibbonShelf } from './ribbonShelf.js';
 import { wallShadow } from './wallShadow.js';
 import { tagHotspot } from './hotspots.js';
 import { buildWallMenu } from './wallMenu.js';
@@ -28,10 +29,7 @@ const W = 6.0;
 const H = 6.0;
 const D = 10.0;
 const T = 0.25; // 壁・床・天井の厚み
-// 左の壁のコンクリート棚の天端。人の腰〜胸の高さにして、空間の大きさが伝わるように
-const LEDGE_Y = 1.5;
-const SHELF_HEIGHT = 0.84;
-const OCCLUDERS = 4; // 周りを暗くする大きな物の数の上限（ambientShade.js） // コンクリートの棚に載る、木の升目棚の高さ
+const OCCLUDERS = 4; // 周りを暗くする大きな物の数の上限（ambientShade.js）
 
 // 右の窓まわり
 const PIER = 0.85; // 奥の角に残るコンクリートの柱の幅
@@ -50,11 +48,12 @@ export async function buildStudioRoom(onProgress, contentReady) {
 
   const manager = new THREE.LoadingManager();
   manager.onProgress = (_, loaded, total) => onProgress?.(loaded / total);
-  const [textures, furniture, crtTemplates, floorLogo] = await Promise.all([
+  const [textures, furniture, crtTemplates, floorLogo, ribbonShelf] = await Promise.all([
     loadTextures(manager),
     loadFurniture(manager),
     loadCrtTemplates(gltfLoader(manager)),
     buildFloorLogo(manager),
+    buildRibbonShelf(manager),
   ]);
   startCrtVideo(CONFIG.crtVideo);
   await nextTask();
@@ -77,10 +76,9 @@ export async function buildStudioRoom(onProgress, contentReady) {
     clearcoatRoughness: 0.22,
     envMapIntensity: 0.7, // 窓際で空が映り込みすぎて白く飛ばないように
   });
-  // 壁と床・天井の角、左の壁の出っ張り（コンクリートの棚と木の棚）の上下の暗がり（ambientShade.js）
+  // 壁と床・天井の角の暗がり（ambientShade.js）
   const roomShape = {
     room: { x0: -W / 2, x1: W / 2, z0: -D, z1: 0, y1: H },
-    block: { x0: -W / 2, x1: -W / 2 + 0.32, y0: LEDGE_Y - 0.12, y1: LEDGE_Y + SHELF_HEIGHT, top: -0.3 },
     // 大きな物の外形（家具とタワーを置いてから入れる。使わない枠は強さ 0）
     occluders: {
       min: { value: Array.from({ length: OCCLUDERS }, () => new THREE.Vector3()) },
@@ -143,12 +141,8 @@ export async function buildStudioRoom(onProgress, contentReady) {
   front.receiveShadow = false;
   front.userData.noPick = true;
 
-  // 左の壁のコンクリート棚（壁と一体の片持ちスラブ）
-  box(0.32, 0.12, D, concrete, -W / 2 + 0.16, LEDGE_Y - 0.06, -D / 2);
-
-  // コンクリートの棚の上に載る、升目の木の棚
-  group.add(buildCubbyShelf({ box, textures }));
-  await nextTask();
+  // 左の壁の、黒いリボンの棚（ribbonShelf.js）
+  group.add(ribbonShelf.group);
 
   // 家具（public/models/ の GLB）
   // クリックできる家具。focus のものは、押すとそこへズームする（main.js）
@@ -187,7 +181,7 @@ export async function buildStudioRoom(onProgress, contentReady) {
     ceilingY: H,
     halfWidth: W / 2,
     backZ: -D,
-    ledgeY: LEDGE_Y - 0.12,
+    shelfLights: ribbonShelf,
     keepClear: [wallMenu.group, newsProjector.group],
     root: group,
   });
@@ -208,7 +202,7 @@ export async function buildStudioRoom(onProgress, contentReady) {
     along: new THREE.Vector3(-1, 0, 0), side: new THREE.Vector3(0, 0, 1),
     target: towerTarget, rand: towerRand, armMaterial: steel,
   });
-  // 左奥の角（左の壁のコンクリート棚の出の分だけ内側から）
+  // 左奥の角（左の壁のリボンの棚の奥行きの分だけ内側から）
   const leftTower = buildCrtTower({
     templates: crtTemplates, corner: new THREE.Vector3(-W / 2 + 0.32, 0, -D),
     along: new THREE.Vector3(1, 0, 0), side: new THREE.Vector3(0, 0, 1),
@@ -442,242 +436,6 @@ function buildWindowWall({ box, steel, woodTrim, white, group }) {
 
   // 柱のスイッチプレート
   box(0.01, 0.12, 0.07, white, W / 2 - 0.005, 1.25, -D + PIER - 0.2, null);
-}
-
-// 写真の左の壁上段にある、明るい木の升目棚（3 段・幅 0.6m ごとの仕切り）
-function buildCubbyShelf({ box, textures }) {
-  const woodProps = {
-    map: textures.shelfAlbedo,
-    normalMap: textures.shelfNormal,
-    normalScale: new THREE.Vector2(0.6, 0.6),
-    roughnessMap: textures.shelfRough,
-    roughness: 0.8,
-    // 薄く塗装した木。窓の光と部屋がうっすら映る
-    clearcoat: 0.35,
-    clearcoatRoughness: 0.3,
-    envMapIntensity: 0.8,
-  };
-  const wood = new THREE.MeshPhysicalMaterial({ ...woodProps });
-  const inner = new THREE.MeshPhysicalMaterial({ ...woodProps, color: '#efe2d2' });
-  const rand = mulberry32(13);
-
-  // 板ごとに、長い方向へ木目が流れるよう UV を張る（テクスチャは 2.4m × 1.2m）。
-  // 板ごとに柄の位置をずらし、同じ模様が並ばないようにする
-  const board = (w, h, d, mat, x, y, z) => {
-    const size = { x: w, y: h, z: d };
-    const c = { x, y, z };
-    const offU = rand() * 2.4;
-    const offV = 0.5 + (rand() - 0.5) * 0.5;
-    return box(w, h, d, mat, x, y, z, (p, n) => {
-      const normalAxis = Math.abs(n.x) > 0.5 ? 'x' : Math.abs(n.y) > 0.5 ? 'y' : 'z';
-      const [a, b] = ['x', 'y', 'z'].filter((k) => k !== normalAxis);
-      const along = size[a] >= size[b] ? a : b;
-      const across = along === a ? b : a;
-      return [(p[along] - c[along]) / 2.4 + offU, (p[across] - c[across]) / 1.2 + offV];
-    });
-  };
-  const t = 0.025; // 板厚
-  const depth = 0.32;
-  const height = SHELF_HEIGHT;
-  const rows = 3;
-  const cell = 0.45;
-  const y0 = LEDGE_Y; // コンクリートの棚の上面
-  const x0 = -W / 2;
-  const xc = x0 + depth / 2;
-  const z0 = -D + 0.02;
-  const z1 = -0.3;
-  const len = z1 - z0;
-  const zc = (z0 + z1) / 2;
-
-  board(0.012, height, len, inner, x0 + 0.006, y0 + height / 2, zc); // 背板
-  for (let r = 0; r <= rows; r++) {
-    const y = y0 + t / 2 + (r * (height - t)) / rows;
-    board(depth, t, len, wood, xc, y, zc);
-  }
-  const cols = Math.round(len / cell);
-  for (let c = 0; c <= cols; c++) {
-    const z = z0 + t / 2 + (c * (len - t)) / cols;
-    board(depth, height, t, wood, xc, y0 + height / 2, z);
-  }
-
-  // 升目の奥・隅・本の足元の暗がり（ambientShade.js）。本の足元の影の画像は、本を並べてから作る
-  const shade = {
-    front: x0 + depth, back: x0 + 0.012, y0, y1: y0 + height, rows, rowPitch: (height - t) / rows,
-    z0, z1, colPitch: (len - t) / cols, t, contact: { value: null },
-  };
-  addShelfShade(wood, shade);
-  addShelfShade(inner, shade);
-
-  // 升目の中身（本）。升目の内側の範囲を渡す
-  const cells = [];
-  for (let r = 0; r < rows; r++) {
-    const yb = y0 + t + (r * (height - t)) / rows;
-    const yt = y0 + ((r + 1) * (height - t)) / rows;
-    for (let c = 0; c < cols; c++) {
-      const za = z0 + t + (c * (len - t)) / cols;
-      const zb = z0 + ((c + 1) * (len - t)) / cols;
-      cells.push({ yb, yt, za, zb, row: r });
-    }
-  }
-  return shelfBooks(cells, { front: x0 + depth, back: x0 + 0.012, shade });
-}
-
-// 升目に入れた本。半分ほどの升目に、立てて並べた本・寄りかかった本・平積みの本を入れる。
-// 背表紙は部屋（+x）へ向ける。文字は描かない（遠目には崩れて見えるため）。色は落ち着いた布・紙の色
-function shelfBooks(cells, { front, back, shade }) {
-  const rand = mulberry32(29);
-  const r = (a, b) => a + rand() * (b - a);
-  const COLORS = [
-    '#1f2a3a', '#2b3b52', '#5a1f24', '#7a2e2a', '#3d4a2c', '#556040', '#b8a98a', '#d9d0bd',
-    '#e6e1d6', '#1b1b1d', '#3a3a3c', '#7c7f84', '#a9832f', '#8a5a2b', '#2f4f4f', '#6b4c6b',
-    '#c45c3b', '#efe9dc', '#4a6a7a', '#9c2f2f',
-  ];
-  const books = []; // { w: 厚み(z), h: 高さ(y), d: 奥行き(x), x, y, z, rx, ry, color }
-  const feet = []; // 棚板に落とす足元の影 { x, z, d, w, ry, row, strength }
-  const color = () => new THREE.Color(COLORS[Math.floor(rand() * COLORS.length)]).multiplyScalar(r(0.85, 1.08));
-  const maxDepth = front - back - 0.01;
-
-  for (const cell of cells) {
-    const mode = rand();
-    const ch = cell.yt - cell.yb;
-    const cw = cell.zb - cell.za;
-    if (mode < 0.5) continue; // 空の升目
-    if (mode < 0.9) {
-      // 立てて並べる。左右どちらかから詰め、最後の 1 冊を寄りかからせることもある
-      const fromLeft = rand() < 0.5;
-      const fill = mode < 0.7 ? r(0.85, 0.98) : r(0.4, 0.7);
-      let used = 0;
-      const series = rand() < 0.35 ? { h: ch * r(0.72, 0.92), d: r(0.15, 0.21), color: color() } : null; // 揃いの本
-      const row = [];
-      while (used < cw * fill) {
-        const w = series ? r(0.022, 0.03) : r(0.014, 0.048);
-        if (used + w > cw - 0.004) break;
-        const h = series ? series.h * r(0.99, 1.0) : Math.min(ch - 0.008, ch * r(0.62, 0.95));
-        const d = Math.min(maxDepth, series ? series.d : r(0.12, 0.23));
-        row.push({ w, h, d, color: series && rand() < 0.85 ? series.color.clone() : color() });
-        used += w + r(0, 0.002);
-      }
-      let z = fromLeft ? cell.za : cell.zb;
-      for (const b of row) {
-        const zc = fromLeft ? z + b.w / 2 : z - b.w / 2;
-        books.push({ ...b, x: front - 0.012 - b.d / 2 - r(0, 0.015), y: cell.yb, z: zc, rx: 0, ry: r(-0.02, 0.02), row: cell.row, floor: true });
-        z += (fromLeft ? 1 : -1) * (b.w + 0.0015);
-      }
-      // 空きがあれば、最後の 1 冊を隣に寄りかからせる
-      const gap = fromLeft ? cell.zb - z : z - cell.za;
-      if (row.length && gap > 0.06 && rand() < 0.7) {
-        const w = r(0.016, 0.035);
-        const h = Math.min(ch - 0.01, ch * r(0.7, 0.9));
-        const a = Math.min(r(0.18, 0.42), Math.asin(Math.min(1, (gap - w) / h)));
-        // 底の外側の角を床に、上の角を隣の本に当てる
-        const s = fromLeft ? 1 : -1;
-        const zBase = z + s * (h * Math.sin(a) + w * Math.cos(a));
-        const zc = zBase - s * ((h / 2) * Math.sin(a) + (w / 2) * Math.cos(a));
-        const yc = (h / 2) * Math.cos(a) + (w / 2) * Math.sin(a);
-        const d = Math.min(maxDepth, r(0.13, 0.2));
-        books.push({ w, h, d, x: front - 0.02 - 0.08, y: cell.yb + yc, z: zc, rx: -s * a, ry: 0, color: color(), centered: true });
-        // 足元の影：底の角から、寄りかかった先の本の下まで（傾いた本の下は薄暗い）
-        const span = h * Math.sin(a) + w * Math.cos(a);
-        feet.push({ x: front - 0.1, z: zBase - (s * span) / 2, d, w: span, ry: 0, row: cell.row, strength: 0.55 });
-      }
-    } else {
-      // 平積み（大判の本・雑誌）。上に小さな本を立てることもある
-      let y = cell.yb;
-      const n = 2 + Math.floor(rand() * 4);
-      const zc = rand() < 0.5 ? cell.za + cw * 0.38 : cell.zb - cw * 0.38;
-      for (let i = 0; i < n && y < cell.yt - 0.06; i++) {
-        const thick = r(0.012, 0.035);
-        const w = Math.min(cw * 0.8, r(0.17, 0.27));
-        books.push({ w, h: thick, d: Math.min(maxDepth, r(0.16, 0.24)), x: front - 0.015 - 0.11, y, z: zc + r(-0.01, 0.01), rx: 0, ry: r(-0.08, 0.08), color: color(), row: cell.row, floor: i === 0 });
-        y += thick;
-      }
-    }
-  }
-
-  for (const b of books) if (b.floor) feet.push({ x: b.x, z: b.z, d: b.d, w: b.w, ry: b.ry, row: b.row, strength: 1 });
-  shade.contact.value = shelfContactTexture(feet, shade);
-
-  const geo = new THREE.BoxGeometry(1, 1, 1);
-  const mat = addShelfShade(new THREE.MeshStandardMaterial({ roughness: 0.62, metalness: 0 }), shade);
-  const mesh = new THREE.InstancedMesh(geo, mat, books.length);
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const e = new THREE.Euler();
-  const p = new THREE.Vector3();
-  const sc = new THREE.Vector3();
-  books.forEach((b, i) => {
-    e.set(b.rx, b.ry, 0, 'YXZ');
-    q.setFromEuler(e);
-    // 立てた本は底を棚板に付ける（centered の本は中心の高さを直接持つ）
-    p.set(b.x, b.centered ? b.y : b.y + b.h / 2, b.z);
-    m.compose(p, q, sc.set(b.d, b.h, b.w));
-    mesh.setMatrixAt(i, m);
-    mesh.setColorAt(i, b.color);
-  });
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  mesh.userData.noPick = true;
-  return mesh;
-}
-
-// 棚板の上の、本の足元の影の画像。横が棚の長さ（z）、縦が段ごとの奥行き（x、入口 0 → 奥 1）。
-// 本の底の形を塗り、少しぼかす（接地した所ほど濃く、周りへ 1〜2cm にじむ）
-function shelfContactTexture(feet, { front, back, z0, z1, rows }) {
-  const PX = 0.004; // 1 画素 4mm
-  const W = Math.ceil((z1 - z0) / PX);
-  const RH = Math.ceil((front - back) / PX); // 1 段の縦の画素数
-  const H = RH * rows;
-  const a = new Float32Array(W * H);
-  for (const ft of feet) {
-    const c = Math.cos(ft.ry);
-    const s = Math.sin(ft.ry);
-    const ex = (Math.abs(c) * ft.d + Math.abs(s) * ft.w) / 2;
-    const ez = (Math.abs(s) * ft.d + Math.abs(c) * ft.w) / 2;
-    for (let j = Math.floor((front - ft.x - ex) / PX); j <= Math.ceil((front - ft.x + ex) / PX); j++) {
-      if (j < 0 || j >= RH) continue;
-      for (let i = Math.floor((ft.z - ez - z0) / PX); i <= Math.ceil((ft.z + ez - z0) / PX); i++) {
-        if (i < 0 || i >= W) continue;
-        // 画素の中心を本の向きに戻して、底の長方形の中か調べる
-        const dx = front - j * PX - PX / 2 - ft.x;
-        const dz = z0 + i * PX + PX / 2 - ft.z;
-        const lx = c * dx - s * dz;
-        const lz = s * dx + c * dz;
-        if (Math.abs(lx) <= ft.d / 2 && Math.abs(lz) <= ft.w / 2) {
-          const k = (ft.row * RH + j) * W + i;
-          a[k] = Math.max(a[k], ft.strength);
-        }
-      }
-    }
-  }
-  // 横と縦に 2 回ずつ箱でぼかす（段の境目はまたがない）
-  const blur = (horizontal, r) => {
-    const src = a.slice();
-    const n = horizontal ? W : RH;
-    for (let line = 0; line < (horizontal ? H : W * rows); line++) {
-      const at = horizontal
-        ? (t) => line * W + t
-        : (t) => (Math.floor(line / W) * RH + t) * W + (line % W);
-      let sum = 0;
-      for (let t = -r; t <= r; t++) sum += t >= 0 && t < n ? src[at(t)] : 0;
-      for (let t = 0; t < n; t++) {
-        a[at(t)] = sum / (2 * r + 1);
-        const add = t + r + 1;
-        const sub = t - r;
-        if (add < n) sum += src[at(add)];
-        if (sub >= 0) sum -= src[at(sub)];
-      }
-    }
-  };
-  for (let k = 0; k < 2; k++) {
-    blur(true, 2);
-    blur(false, 2);
-  }
-  const data = new Uint8Array(W * H);
-  for (let k = 0; k < data.length; k++) data[k] = Math.round(Math.min(1, a[k]) * 255);
-  const tex = new THREE.DataTexture(data, W, H, THREE.RedFormat);
-  tex.magFilter = tex.minFilter = THREE.LinearFilter;
-  tex.needsUpdate = true;
-  return tex;
 }
 
 // ---------------------------------------------------------------------------
@@ -919,7 +677,7 @@ const FURNITURE = [
     // 生成モデルの金属っぽさが強く、ボディがぎらつくので抑える
     tone: { metalness: 0, envMapIntensity: 0.15, minRoughness: 0.7 },
   },
-  // 左の壁、コンクリートの棚の下に掛けたギター（HB の生成モデル）。正面を部屋へ向け、ヘッドの下を壁のハンガーで支える。
+  // 左の壁の奥、リボンの棚の先に掛けたギター（HB の生成モデル）。正面を部屋へ向け、ヘッドの下を壁のハンガーで支える。
   // 縦長の画面（スマホ）では左の壁の下の方が映らないので、左のタワーの左寄りに、Gretsch と角度を変えて立てかける
   {
     url: 'models/guitar-hb.glb', x: -W / 2 + 0.065, z: -7.85, rotationY: Math.PI / 2, width: 0.4, wall: { y: 0.22 },
@@ -1845,9 +1603,6 @@ async function loadTextures(manager) {
     woodAlbedo: ['wood_albedo.ktx2', true],
     woodNormal: ['wood_normal.ktx2'],
     woodRough: ['wood_roughness.ktx2'],
-    shelfAlbedo: ['shelf_albedo.ktx2', true],
-    shelfNormal: ['shelf_normal.ktx2'],
-    shelfRough: ['shelf_roughness.ktx2'],
     shutterAlbedo: ['shutter_albedo.ktx2', true],
     shutterRough: ['shutter_roughness.ktx2'],
     pavingAlbedo: ['paving_albedo.ktx2', true],

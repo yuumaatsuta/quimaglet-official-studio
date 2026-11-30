@@ -8,7 +8,7 @@ import * as THREE from 'three';
 // プラグには部屋の中から撮った周囲（scene.environment：窓の外の明るさ・天気・シャッター・点いている明かり）が映る。
 // 自前の映り込みは持たず、部屋のほかの物と同じ光の中に置く。
 // プラグの横には、手書きの白い矢印と「Light」が浮かぶ。触れるとプラグの先からバチバチと火花が散って、
-// 淡いオレンジの明かりと、左の壁の出っ張りの下の間接照明が点く（もう一度触れると消える）。
+// 淡いオレンジの明かりと、左の壁のリボンの棚の間接照明が点く（もう一度触れると消える）。
 // 動き（垂れる・引っ張り上げられる・揺れる）は planetarium.js が決める
 
 const SCALE = 1.6; // 実物より少し大きく。窓の近くに吊っても小さすぎないように
@@ -25,9 +25,6 @@ const SPARK = {
 const LIGHT = {
   color: '#ffd4ae', // 淡いオレンジ
   main: 13, // 天井からの明かりの強さ
-  cove: 7, // 棚の下の間接照明（面の光）の強さ
-  coveColor: '#ffb06e',
-  glow: 0.45, // 間接照明が壁に作る光のにじみ（足し合わせる板）の濃さ
   flickerSeconds: 0.55, // 点くときに明滅する長さ
   fadeSeconds: 0.35, // 明滅のあと点ききるまで
   offSeconds: 0.25, // 消えるとき
@@ -532,60 +529,15 @@ export function buildSparks() {
   };
 }
 
-// 部屋の明かり（淡いオレンジ）と、左の壁の出っ張りの下の間接照明。
+// 部屋の明かり（淡いオレンジ）と、左の壁のリボンの棚の間接照明（ribbonShelf.js。明るさを setLevel で渡す）。
 // 光は消えている間、描く計算から外す（main.js の lightGate。組の名前 'room'）
-//   wallX: 左の壁の面 / ledgeY: 出っ張りの下面 / z0, z1: 出っ張りの両端
-export function buildRoomLights({ wallX, ledgeY, z0, z1, ceilingY }) {
+//   z0, z1: 部屋の奥と手前 / shelf: リボンの棚（setLevel(0〜1)）
+export function buildRoomLights({ z0, z1, ceilingY, shelf }) {
   const group = new THREE.Group();
   const main = new THREE.PointLight(LIGHT.color, 0, 0, 2);
   main.position.set(0.2, ceilingY - 1.4, (z0 + z1) / 2 + 0.5);
-  const len = z1 - z0 - 0.4;
-  const cove = new THREE.RectAreaLight(LIGHT.coveColor, 0, len, 0.05);
-  const zc = (z0 + z1) / 2;
-  cove.position.set(wallX + 0.08, ledgeY - 0.02, zc);
-  // 真下より少し壁の側へ向け、壁をなめるように照らす
-  cove.lookAt(wallX - 0.25, ledgeY - 1.2, zc);
-  main.userData.gate = cove.userData.gate = 'room';
-  group.add(main, cove);
-
-  // 間接照明が壁に作る光のにじみ（出っ張りのすぐ下が明るく、下へ行くほど薄れる）
-  const canvas = document.createElement('canvas');
-  canvas.width = 8;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  const g = ctx.createLinearGradient(0, 0, 0, 128);
-  g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.15, 'rgba(255,255,255,0.55)');
-  g.addColorStop(0.5, 'rgba(255,255,255,0.15)');
-  g.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 8, 128);
-  const glowTex = new THREE.CanvasTexture(canvas);
-  const glowH = Math.min(1.3, ledgeY - 0.05);
-  const glow = new THREE.Mesh(
-    new THREE.PlaneGeometry(len + 0.2, glowH),
-    new THREE.MeshBasicMaterial({
-      map: glowTex,
-      color: LIGHT.coveColor,
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false,
-      opacity: 0,
-    }),
-  );
-  glow.rotation.y = Math.PI / 2;
-  glow.position.set(wallX + 0.004, ledgeY - glowH / 2, zc);
-  glow.userData.noPick = true;
-  // 出っ張りの下に隠した LED の帯
-  const strip = new THREE.Mesh(
-    new THREE.BoxGeometry(0.012, 0.006, len),
-    new THREE.MeshBasicMaterial({ color: '#ffd2a0', toneMapped: false }),
-  );
-  strip.position.set(wallX + 0.06, ledgeY - 0.004, zc);
-  strip.userData.noPick = true;
-  strip.visible = false;
-  group.add(glow, strip);
+  main.userData.gate = 'room';
+  group.add(main);
 
   let on = false;
   let since = 10; // 切り替えてからの秒数
@@ -621,9 +573,7 @@ export function buildRoomLights({ wallX, ledgeY, z0, z1, ceilingY }) {
         level = fromLevel * (hash(Math.floor(since * 30)) > 0.4 ? 0.5 : 0.05) * (1 - since / LIGHT.offSeconds);
       } else level = 0;
       main.intensity = LIGHT.main * level;
-      cove.intensity = LIGHT.cove * level;
-      glow.material.opacity = LIGHT.glow * level;
-      strip.visible = level > 0.02;
+      shelf?.setLevel(level);
     },
   };
 }
