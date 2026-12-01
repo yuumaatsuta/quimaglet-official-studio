@@ -78,6 +78,13 @@ function floorShadow() {
   ctx.filter = `blur(${Math.round(0.025 * sx)}px)`;
   ctx.fillStyle = 'rgba(0,0,0,0.75)';
   ctx.fillRect(pad * sx, pad * sx, w * sx, d * sx);
+  // ラグの下になる所は抜いておく。床すれすれの板なので、ラグの奥（画面で遠く、浅い角度で見る所）では
+  // polygonOffset で手前に寄せた分がラグの厚みを越え、ラグの上に大きな黒い帯として透けて見えていた
+  ctx.filter = 'none';
+  ctx.globalCompositeOperation = 'destination-out';
+  const inset = 0.012; // ラグの縁の丸みの下までは残す
+  ctx.fillRect((pad + inset) * sx, (pad + inset) * sx, (w - 2 * inset) * sx, (d - 2 * inset) * sx);
+  ctx.globalCompositeOperation = 'source-over';
   const tex = new THREE.CanvasTexture(canvas);
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(w + 2 * pad, d + 2 * pad),
