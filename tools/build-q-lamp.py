@@ -2,7 +2,7 @@
 #
 #   blender -b <キーホルダー版の blend> --python tools/build-q-lamp.py -- public/models/q-lamp.glb
 #
-# 元：quimaglet logo/3dprint_keychain/_scripts/quimaglet_keychain.blend（gitignore。mm 単位、z が上）
+# 元：D:/Cursor/quimaglet goods 3dprint/quimaglet logo/3dprint_keychain/_scripts/quimaglet_keychain.blend（リポジトリの外。mm 単位、z が上）
 #   body：ギザギザの部屋と表の丸い口を切り抜いた本体 / drop：離れたしずく / bridge：しずくをつなぐ首
 #   chamber：中のギザギザの部屋の形（光の中心を出すのに使う）
 # 本体・しずく・首を 1 つにまとめ、三角形を減らし、底の中心を原点・高さ 1 にして Draco で書き出す。
