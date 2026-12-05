@@ -32,10 +32,32 @@
     <!-- Goods の紙のメニューの手書きの字（src/goodsPaper.js）。英数字は Caveat、日本語は Yomogi -->
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Yomogi&display=swap" />
     <link rel="stylesheet" href="/src/style.css" />
+    <!-- ローディング中のロゴを、ほかの読み込みより先に取りに行く -->
+    <link
+      rel="preload"
+      as="image"
+      href="/images/loading-logo.webp"
+      imagesrcset="/images/loading-logo-560.webp 560w, /images/loading-logo.webp 960w"
+      imagesizes="(max-width: 600px) 60vw, 320px"
+      fetchpriority="high"
+    />
   </head>
   <body>
     <div id="boot" class="boot">
-      <p id="boot-label">LOADING... 0%</p>
+      <!-- ローディング中のロゴ（名刺の黒地・スポットライトの絵を切り出したもの。public/images/loading-logo*.webp） -->
+      <div class="boot-inner">
+        <img
+          class="boot-logo"
+          src="/images/loading-logo.webp"
+          srcset="/images/loading-logo-560.webp 560w, /images/loading-logo.webp 960w"
+          sizes="(max-width: 600px) 60vw, 320px"
+          width="960"
+          height="626"
+          alt=""
+          fetchpriority="high"
+        />
+        <p id="boot-label">LOADING... 0%</p>
+      </div>
     </div>
 
     <div id="app"></div>

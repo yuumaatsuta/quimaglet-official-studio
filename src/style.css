@@ -176,10 +176,50 @@ body.is-night .logo-night {
   transition: opacity 0.6s ease;
 }
 
+.boot-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* ロゴの絵の下側は黒い余白なので、文字を少し引き上げて、スポットライトのすぐ下に置く */
+  gap: 0;
+}
+
+.boot-logo {
+  display: block;
+  width: min(320px, 60vw);
+  height: auto;
+  /* 切り出した絵のふちを、まわりの黒になじませる */
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 72%, transparent 100%);
+  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 72%, transparent 100%);
+  /* 照明がつくように、暗いところからじわっと明るくなる */
+  animation: boot-logo-on 2.4s cubic-bezier(0.45, 0, 0.25, 1) 0.2s both;
+}
+
 .boot p {
-  margin: 0;
+  margin: 0.4em 0 0;
   font-size: 13px;
   letter-spacing: 0.04em;
+}
+
+@keyframes boot-logo-on {
+  0% {
+    opacity: 0;
+    filter: brightness(0.25);
+  }
+  45% {
+    opacity: 0.7;
+    filter: brightness(0.6);
+  }
+  100% {
+    opacity: 1;
+    filter: brightness(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boot-logo {
+    animation: none;
+  }
 }
 
 .boot.is-done {

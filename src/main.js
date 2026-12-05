@@ -1344,10 +1344,20 @@ renderer.setAnimationLoop((now) => {
 // ---------- 起動完了 ----------
 
 const boot = document.getElementById('boot');
-requestAnimationFrame(() => {
-  boot.classList.add('is-done');
-  boot.addEventListener('transitionend', () => boot.remove(), { once: true });
-});
+// ?loading のように付けると、読み込みが終わってもローディング画面を消さない（見た目の確認用。クリックするとロゴの点灯をやり直す）
+if (new URLSearchParams(location.search).has('loading')) {
+  const logo = boot.querySelector('.boot-logo');
+  boot.addEventListener('click', () => {
+    logo.style.animation = 'none';
+    void logo.offsetWidth;
+    logo.style.animation = '';
+  });
+} else {
+  requestAnimationFrame(() => {
+    boot.classList.add('is-done');
+    boot.addEventListener('transitionend', () => boot.remove(), { once: true });
+  });
+}
 // 真っ暗な部屋を少し見せてから、シャッターを上げる。
 // ?shutter=0.4 のように開き具合を固定することもできる（見た目の確認用）
 // ?stars のように付けると、夜の月が下りたら星空を映す（見た目の確認用）
