@@ -3,7 +3,7 @@
 サイトの文章・お知らせ・グッズを、ブラウザの管理画面から書き換えるための仕組みです。Cloudflare の無料枠で動きます。
 
 ```
-管理画面（quimaglet-admin.<あなた>.workers.dev） ── Cloudflare Access でログイン（メールに届く 6 桁のコード）
+管理画面（quimaglet-admin.<あなた>.workers.dev） ── Cloudflare Access でログイン（Google アカウント）
         │ 保存・画像のアップロード
         ▼
 D1（データベース）：中身の JSON・保存した版の履歴（300 件）・画像
@@ -62,7 +62,12 @@ npm run setup
    npx wrangler deploy --env admin
    ```
 
-これで、管理画面を開くとメールアドレスを聞かれ、届いたコードを入れると使えるようになります。
+6. ログイン方法を Google にします（2026-12 に設定済み）。
+   - Google Cloud（yuumaatsuta.program@gmail.com のプロジェクト `quimaglet-admin-516818`）に OAuth クライアント「Cloudflare Access」があります。リダイレクト URI は `https://cold-wind-5f4d.cloudflareaccess.com/cdn-cgi/access/callback` です。
+   - **Zero Trust → Integrations → Identity providers** に Google を登録し、アプリの **Authentication** で Google だけを選び、「Apply instant authentication」を有効にしています。
+   - Google 側のアプリは「テスト中」なので、ログインできるのは **Google Auth Platform → 対象 → テストユーザー** に登録した人だけです。
+
+これで、管理画面を開くと Google のログイン画面が出て、許可したアカウントで使えるようになります。
 
 ### 4. サイトが API を読むようにする
 
@@ -85,7 +90,7 @@ VITE_CONTENT_API=https://quimaglet-api.＜サブドメイン＞.workers.dev
 | 画像 | 「画像を選ぶ」でアップロードします。長い辺が 1600px の WebP に自動で縮めて保存します。 |
 | 履歴 | 前の版を画面に読み込み、「保存」でその内容に戻せます。 |
 
-メンバーを増やすときは、手順 3-3 の Policies にメールアドレスを足します。
+メンバーを増やすときは、手順 3-3 の Policies と、Google Cloud のテストユーザーの両方にメールアドレス（Google アカウント）を足します。
 
 ## 手元で試す
 
