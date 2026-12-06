@@ -45,12 +45,35 @@ function ico(pngs) {
   return Buffer.concat([head, ...pngs.map((p) => p.data)]);
 }
 
+// ホーム画面のアイコン（iPhone 180・Android 192/512）の上下左右の余白（一辺の 14%。マークは真ん中の 72%）
+const HOME_PAD = 0.14;
+// マークを下へずらす量（一辺に対する割合。上の余白が 14% → 16.5%、下が 14% → 11.5%）
+const HOME_DOWN = 0.025;
+
 // { ファイル名: 中身 } を返す
 export async function buildSiteIcons({ api, name, shortName, themeColor = '#000000' }) {
   const { default: sharp } = await import('sharp');
   const src = await source(api);
-  const png = (size, opts = {}) => {
-    let img = sharp(src).resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } });
+  const clear = { r: 0, g: 0, b: 0, alpha: 0 };
+  // pad: まわりに空ける余白（一辺に対する割合）。ホーム画面のアイコンは角が丸く切られ、ほかのアプリと並ぶので、マークを小さめに置く
+  const png = async (size, opts = {}) => {
+    const inner = Math.round(size * (1 - 2 * (opts.pad ?? 0)));
+    const edge = size - inner;
+    let img = sharp(src).resize(inner, inner, { fit: 'contain', background: clear });
+    if (edge > 0) {
+      const a = Math.floor(edge / 2);
+      // 下にうっすらした光（床の映り）があり、見た目のマークは上に寄っているので、その分だけ下げて上の余白を広くする
+      const down = Math.min(a, Math.round(size * (opts.down ?? 0)));
+      // sharp は 1 回の処理の中では余白より先に塗りつぶすので、余白を足した絵を作ってから塗る
+      img = sharp(await img.png().toBuffer()).extend({
+        top: a + down,
+        bottom: edge - a - down,
+        left: a,
+        right: edge - a,
+        background: clear,
+      });
+      img = sharp(await img.png().toBuffer());
+    }
     // iOS はホーム画面・お気に入りのアイコンの透明部分を黒で塗るので、透明を残さない
     if (opts.flatten) img = img.flatten({ background: opts.flatten });
     return img.png({ compressionLevel: 9 }).toBuffer();
@@ -60,9 +83,9 @@ export async function buildSiteIcons({ api, name, shortName, themeColor = '#0000
     png(32),
     png(48),
     png(96),
-    png(180, { flatten: '#000000' }),
-    png(192),
-    png(512),
+    png(180, { flatten: '#000000', pad: HOME_PAD, down: HOME_DOWN }),
+    png(192, { pad: HOME_PAD, down: HOME_DOWN }),
+    png(512, { pad: HOME_PAD, down: HOME_DOWN }),
   ]);
   const manifest = {
     name,
