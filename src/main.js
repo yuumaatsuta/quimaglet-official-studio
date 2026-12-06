@@ -99,6 +99,36 @@ function captureEnvironment(blend = false) {
   envBase = room.hasLights ? 0.5 : 1.0;
 }
 
+// 周囲を、1 フレームに 1 面ずつ撮る（部屋の明かりを点けた・消したときなど、部屋を見ている間の撮り直し）。
+// 6 面を一度に撮ると、その 1 フレームで部屋全体を 6 回描くことになり、そこで大きく止まる。
+// 撮り終わったら、今の映り込みからなめらかに替える
+let envFace = -1; // 次に撮る面（-1 = 撮っていない）
+function captureEnvironmentSpread() {
+  if (room.probe) envFace = 0;
+}
+function stepEnvironmentCapture() {
+  if (envFace < 0) return;
+  const open = shutterOpen;
+  const intensity = scene.environmentIntensity;
+  setShutter(1, false);
+  const mirrors = [];
+  scene.traverse((o) => o.userData.mirror && o.visible && mirrors.push(o));
+  for (const o of mirrors) o.visible = false;
+  cubeCamera.position.copy(room.probe);
+  cubeCamera.updateMatrixWorld();
+  const prev = renderer.getRenderTarget();
+  renderer.setRenderTarget(cubeTarget, envFace);
+  renderer.render(scene, cubeCamera.children[envFace]);
+  renderer.setRenderTarget(prev);
+  for (const o of mirrors) o.visible = true;
+  setShutter(open, false);
+  scene.environmentIntensity = intensity;
+  if (++envFace < 6) return;
+  envFace = -1;
+  envMixer.capture(cubeTarget.texture, true);
+  envBase = room.hasLights ? 0.5 : 1.0;
+}
+
 // 環境マップを少しずつ切り替える。撮った周囲の画像（キューブ）を「元」と「行き先」で混ぜ、
 // 混ぜた画像から部屋に当てる環境マップ（shown、ずっと同じ 1 枚）を作り直す
 function createEnvMixer() {
@@ -127,6 +157,8 @@ void main() { vec3 d = normalize(vDir); gl_FragColor = mix(textureCube(a, d), te
   mixScene.add(mixCamera);
   let shown = null;
   let k = 1;
+  // 混ぜ直すのは 1 秒に 24 回まで（毎回、映り込みの画像を作り直すので重い。少しずつ替わるので、間引いても段は見えない）
+  let wait = 0;
 
   const draw = (a, b, amount, target) => {
     mat.uniforms.a.value = a;
@@ -166,6 +198,9 @@ void main() { vec3 d = normalize(vDir); gl_FragColor = mix(textureCube(a, d), te
       // weatherScene.js の移り変わりと同じ速さ
       k += (1 - k) * (1 - Math.exp(-dt * 1.8)) + dt * 0.01;
       if (k > 0.995) k = 1;
+      wait -= dt;
+      if (wait > 0 && k < 1) return;
+      wait = 1 / 24;
       draw(fromCube.texture, toCube.texture, k, mixCube);
       apply();
     },
@@ -1327,7 +1362,8 @@ renderer.setAnimationLoop((now) => {
     roomLightsSeen = lightsOn;
     roomLightsRecapture = lightsOn ? 1.0 : 0.4;
   }
-  if (roomLightsRecapture > 0 && (roomLightsRecapture -= dt) <= 0) captureEnvironment(true);
+  if (roomLightsRecapture > 0 && (roomLightsRecapture -= dt) <= 0) captureEnvironmentSpread();
+  stepEnvironmentCapture();
   shadowCache.update();
   if (perf && renderer.shadowMap.needsUpdate) perf.shadowUpdates = (perf.shadowUpdates ?? 0) + 1;
   renderer.render(scene, camera);
