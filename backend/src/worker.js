@@ -13,6 +13,10 @@ const MAX_DOC = 1_000_000; // 中身の JSON の上限（バイト）
 const MAX_IMAGE = 1_900_000; // D1 の 1 行の上限（2MB）より少し小さく
 const KEEP_REVISIONS = 300;
 const IMAGE_TYPES = { 'image/webp': 'webp', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif' };
+// Works のカードの背景のループ動画。D1 の 1 行（2MB）に入らないので media_chunks に 1.8MB ずつ分けて持ち、/media/… で Range 付きで配る
+const MEDIA_TYPES = { 'video/mp4': 'mp4', 'video/webm': 'webm' };
+const MAX_MEDIA = 16_000_000; // 5〜10 秒・720p なら数 MB
+const CHUNK = 1_800_000;
 
 export default {
   async fetch(request, env) {
@@ -29,7 +33,7 @@ export default {
 function roleOf(request, env) {
   if (env.ROLE !== 'dev') return env.ROLE;
   const path = new URL(request.url).pathname;
-  return path === '/api/content' || path.startsWith('/images/') || path.startsWith('/site/') ? 'public' : 'admin';
+  return path === '/api/content' || path.startsWith('/images/') || path.startsWith('/media/') || path.startsWith('/site/') ? 'public' : 'admin';
 }
 
 // ---------- サイトが読む ----------
@@ -67,7 +71,55 @@ async function publicApi(request, env) {
     });
   }
 
+  if (url.pathname.startsWith('/media/')) return media(request, env, decodeURIComponent(url.pathname.slice('/media/'.length)));
+
   return json({ error: 'not_found' }, 404, cors());
+}
+
+// ループ動画を返す。動画の再生には Range（一部分だけ）の読み出しが要る（Safari は無いと再生しない）
+async function media(request, env, key) {
+  if (!/^[\w\-/]+\.(mp4|webm)$/.test(key)) return json({ error: 'not_found' }, 404, cors());
+  const info = await env.DB.prepare('SELECT type, size FROM media WHERE key = ?').bind(key).first();
+  if (!info) return json({ error: 'not_found' }, 404, cors());
+  const size = info.size;
+  let start = 0;
+  let end = size - 1;
+  let partial = false;
+  const range = (request.headers.get('Range') ?? '').match(/^bytes=(\d*)-(\d*)$/);
+  if (range && (range[1] || range[2])) {
+    if (range[1]) {
+      start = Number(range[1]);
+      end = range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+    } else {
+      start = Math.max(0, size - Number(range[2]));
+    }
+    if (start > end || start >= size) return new Response(null, { status: 416, headers: { ...cors(), 'Content-Range': `bytes */${size}` } });
+    partial = true;
+  }
+  const headers = {
+    ...cors(),
+    'Content-Type': info.type,
+    'Accept-Ranges': 'bytes',
+    'Content-Length': String(end - start + 1),
+    'Cache-Control': 'public, max-age=31536000, immutable',
+    'X-Content-Type-Options': 'nosniff',
+    ...(partial ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {}),
+  };
+  if (request.method === 'HEAD') return new Response(null, { status: partial ? 206 : 200, headers });
+  const { results } = await env.DB.prepare('SELECT idx, data FROM media_chunks WHERE key = ? AND idx BETWEEN ? AND ? ORDER BY idx')
+    .bind(key, Math.floor(start / CHUNK), Math.floor(end / CHUNK))
+    .all();
+  const out = new Uint8Array(end - start + 1);
+  let at = 0;
+  for (const row of results) {
+    const bytes = row.data instanceof ArrayBuffer ? new Uint8Array(row.data) : Uint8Array.from(row.data);
+    const base = row.idx * CHUNK;
+    const from = Math.max(start, base) - base;
+    const to = Math.min(end + 1, base + bytes.length) - base;
+    out.set(bytes.subarray(from, to), at);
+    at += to - from;
+  }
+  return new Response(out, { status: partial ? 206 : 200, headers });
 }
 
 // アップロードした画像を返す
@@ -88,7 +140,9 @@ export function publicView(doc, now = Date.now()) {
     .map(({ date = '', title = '', body = '', image = '' }) => ({ date, title, body, image }));
   // site：検索エンジン・SNS 向けの設定（タイトル・説明文・キーワード・制作者・公式の外部ページ。src/seo.js）
   const { title = '', description = '', keywords = '', author = '', sameAs = '' } = doc.site ?? {};
-  return { site: { title, description, keywords, author, sameAs }, pages: doc.pages ?? {}, news, members: doc.members ?? [] };
+  // 作品：下書きを外す
+  const works = (doc.works ?? []).filter((w) => w.status !== 'draft').map(({ status, ...w }) => w);
+  return { site: { title, description, keywords, author, sameAs }, pages: doc.pages ?? {}, news, members: doc.members ?? [], works };
 }
 
 // ---------- 管理画面 ----------
@@ -193,6 +247,55 @@ async function admin(request, env) {
     return json({ url: `${(env.PUBLIC_BASE ?? '').replace(/\/$/, '')}/images/${key}`, key });
   }
 
+  // 背景のループ動画（mp4・webm）。1.8MB ずつに分けて media_chunks に入れる
+  if (route === 'POST /api/admin/media') {
+    const type = (request.headers.get('Content-Type') ?? '').split(';')[0].trim();
+    const ext = MEDIA_TYPES[type];
+    if (!ext) return json({ error: 'bad_type' }, 415);
+    const buf = await request.arrayBuffer();
+    if (!buf.byteLength || buf.byteLength > MAX_MEDIA) return json({ error: 'too_large' }, 413);
+    const b = new Uint8Array(buf, 0, Math.min(16, buf.byteLength));
+    const isMp4 = b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70; // ftyp
+    const isWebm = b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3;
+    if ((ext === 'mp4' && !isMp4) || (ext === 'webm' && !isWebm)) return json({ error: 'bad_media' }, 415);
+    const d = new Date();
+    const key = `${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${crypto.randomUUID()}.${ext}`;
+    const chunks = Math.ceil(buf.byteLength / CHUNK);
+    const stmts = [
+      env.DB.prepare('INSERT INTO media (key, type, size, chunks, at, by) VALUES (?, ?, ?, ?, ?, ?)').bind(key, type, buf.byteLength, chunks, d.toISOString(), user),
+    ];
+    for (let i = 0; i < chunks; i++) {
+      stmts.push(env.DB.prepare('INSERT INTO media_chunks (key, idx, data) VALUES (?, ?, ?)').bind(key, i, buf.slice(i * CHUNK, (i + 1) * CHUNK)));
+    }
+    await env.DB.batch(stmts);
+    return json({ url: `${(env.PUBLIC_BASE ?? '').replace(/\/$/, '')}/media/${key}`, key });
+  }
+
+  // Media（メディア置き場）：アップロードした画像と動画の一覧
+  if (route === 'GET /api/admin/library') {
+    const base = (env.PUBLIC_BASE ?? '').replace(/\/$/, '');
+    const [img, vid] = await env.DB.batch([
+      env.DB.prepare('SELECT key, type, length(data) AS size, at, by FROM images ORDER BY at DESC'),
+      env.DB.prepare('SELECT key, type, size, at, by FROM media ORDER BY at DESC'),
+    ]);
+    const items = [
+      ...img.results.map((r) => ({ ...r, kind: 'image', url: `${base}/images/${r.key}` })),
+      ...vid.results.map((r) => ({ ...r, kind: 'video', url: `${base}/media/${r.key}` })),
+    ].sort((a, b) => (a.at < b.at ? 1 : -1));
+    return json({ items });
+  }
+  // 消す。保存済みの中身で使っているものは消さない（先に外して保存してもらう）
+  const lib = url.pathname.match(/^\/api\/admin\/library\/(image|video)\/(.+)$/);
+  if (request.method === 'DELETE' && lib) {
+    const key = decodeURIComponent(lib[2]);
+    if (!/^[\w\-/]+\.(webp|jpg|png|gif|mp4|webm)$/.test(key)) return json({ error: 'not_found' }, 404);
+    const cur = await env.DB.prepare('SELECT data FROM content WHERE id = 1').first();
+    if (cur?.data.includes(key)) return json({ error: 'in_use' }, 409);
+    if (lib[1] === 'image') await env.DB.prepare('DELETE FROM images WHERE key = ?').bind(key).run();
+    else await env.DB.batch([env.DB.prepare('DELETE FROM media_chunks WHERE key = ?').bind(key), env.DB.prepare('DELETE FROM media WHERE key = ?').bind(key)]);
+    return json({ ok: true });
+  }
+
   return json({ error: 'not_found' }, 404);
 }
 
@@ -242,6 +345,8 @@ export function cleanDoc(doc) {
       links: s(m?.links, 2000),
       instrument: ['gretsch', 'hb', 'bass', 'keyboard'].includes(m?.instrument) ? m.instrument : '',
     })),
+    // 作品（カードのデザインは admin/works-render.js が描く）
+    works: (Array.isArray(doc.works) ? doc.works : []).slice(0, 200).map((w) => cleanWork(w, s)),
     news: news.map((n) => ({
       id: /^[\w-]{1,64}$/.test(n?.id ?? '') ? n.id : crypto.randomUUID(),
       date: s(n?.date, 40),
@@ -251,6 +356,125 @@ export function cleanDoc(doc) {
       status: n?.status === 'draft' ? 'draft' : 'published',
       publishAt: n?.publishAt && !Number.isNaN(Date.parse(n.publishAt)) ? new Date(n.publishAt).toISOString() : '',
     })),
+  };
+}
+
+// 作品 1 つ。レイヤーの項目は admin/works-render.js の説明と同じ
+const LAYER_TYPES = ['media', 'text', 'button', 'shape'];
+const FONT_KEYS = ['sans', 'serif', 'mincho', 'display', 'marker', 'hand', 'dot', 'mono'];
+const BLENDS = ['normal', 'multiply', 'screen', 'overlay', 'soft-light', 'lighten', 'color-dodge', 'difference', 'luminosity'];
+function cleanWork(w, s) {
+  const n = (v, min, max, d = 0) => {
+    const x = Number(v);
+    return Number.isFinite(x) ? Math.min(max, Math.max(min, Math.round(x * 1000) / 1000)) : d;
+  };
+  const color = (v) => (/^#[0-9a-f]{6}$/i.test(String(v ?? '')) ? String(v).toLowerCase() : '');
+  // src・href は決まった言葉（artwork・link:0 など）か URL
+  const ref = (v) => {
+    const t = String(v ?? '').trim();
+    return /^(artwork|loop|(gallery|link|stream|video):\d{1,3})$/.test(t) ? t : url(t);
+  };
+  const layer = (l) => {
+    const type = LAYER_TYPES.includes(l?.type) ? l.type : 'shape';
+    const out = {
+      id: /^[\w-]{1,32}$/.test(l?.id ?? '') ? l.id : crypto.randomUUID().slice(0, 8),
+      type,
+      name: s(l?.name, 80),
+      x: n(l?.x, -500, 500),
+      y: n(l?.y, -500, 500),
+      w: n(l?.w, 0.1, 1000, 10),
+      h: n(l?.h, 0.1, 1000, 10),
+      r: n(l?.r, -360, 360),
+      o: n(l?.o, 0, 1, 1),
+    };
+    if (l?.hidden) out.hidden = true;
+    if (l?.locked) out.locked = true;
+    if (BLENDS.includes(l?.blend) && l.blend !== 'normal') out.blend = l.blend;
+    if (type === 'media') {
+      Object.assign(out, {
+        src: ref(l.src),
+        fit: l.fit === 'contain' ? 'contain' : 'cover',
+        px: n(l.px, 0, 100, 50),
+        py: n(l.py, 0, 100, 50),
+        blur: n(l.blur, 0, 20),
+        bright: n(l.bright, 0, 300, 100),
+        sat: n(l.sat, 0, 300, 100),
+        radius: n(l.radius, 0, 50),
+      });
+    }
+    if (type === 'text' || type === 'button') {
+      Object.assign(out, {
+        text: s(l.text, 2000),
+        font: FONT_KEYS.includes(l.font) ? l.font : 'sans',
+        size: n(l.size, 0.2, 60, 3),
+        weight: n(l.weight, 100, 900, 400),
+        color: color(l.color) || '#ffffff',
+        ls: n(l.ls, -0.5, 2),
+        lh: n(l.lh, 0.6, 4, 1.4),
+        glow: n(l.glow, 0, 1),
+      });
+      if (l.italic) out.italic = true;
+      if (l.upper) out.upper = true;
+    }
+    if (type === 'text') {
+      out.align = ['left', 'center', 'right', 'justify'].includes(l.align) ? l.align : 'left';
+      out.valign = ['top', 'middle', 'bottom'].includes(l.valign) ? l.valign : 'top';
+    }
+    if (type === 'button') {
+      Object.assign(out, { href: ref(l.href), fill: color(l.fill) || '#bfe4ff', fa: n(l.fa, 0, 1, 1), line: color(l.line), lineW: n(l.lineW, 0, 5, 0.12), radius: n(l.radius, 0, 50, 50) });
+      if (l.img) Object.assign(out, { img: ref(l.img), imgFit: l.imgFit === 'cover' ? 'cover' : 'contain' });
+      if (l.img && l.imgText) out.imgText = true;
+    }
+    if (type === 'shape') {
+      Object.assign(out, {
+        fill: color(l.fill) || '#000000',
+        fill2: color(l.fill2),
+        a1: n(l.a1, 0, 1, 1),
+        a2: n(l.a2, 0, 1, 1),
+        angle: n(l.angle, -360, 360, 180),
+        radius: n(l.radius, 0, 50),
+        line: color(l.line),
+        lineW: n(l.lineW, 0, 5),
+      });
+    }
+    return out;
+  };
+  const layers = (v) => (Array.isArray(v) && v.length ? v.slice(0, 60).map(layer) : null);
+  const card = w?.card ?? {};
+  return {
+    id: /^[\w-]{1,64}$/.test(w?.id ?? '') ? w.id : crypto.randomUUID(),
+    type: w?.type === 'visual' ? 'visual' : 'music',
+    status: w?.status === 'draft' ? 'draft' : 'published',
+    category: s(w?.category, 80),
+    title: s(w?.title, 200),
+    titleEn: s(w?.titleEn, 200),
+    date: /^\d{4}(-\d{2}(-\d{2})?)?$/.test(w?.date ?? '') ? w.date : '',
+    summary: s(w?.summary, 2000),
+    credits: s(w?.credits, 3000),
+    artwork: url(w?.artwork),
+    streaming: s(w?.streaming, 3000),
+    videos: s(w?.videos, 3000),
+    links: s(w?.links, 3000),
+    loop: { src: url(w?.loop?.src), poster: url(w?.loop?.poster) },
+    gallery: (Array.isArray(w?.gallery) ? w.gallery : []).slice(0, 80).map((g) => ({
+      src: url(g?.src),
+      alt: s(g?.alt, 300),
+      caption: s(g?.caption, 300),
+      w: n(g?.w, 0, 20000),
+      h: n(g?.h, 0, 20000),
+      size: ['auto', 'one', 'wide', 'tall', 'large'].includes(g?.size) ? g.size : 'auto',
+    })),
+    shuffle: w?.shuffle !== false,
+    card: {
+      template: ['cinema', 'jacket', 'poster', 'gallery'].includes(card.template) ? card.template : '',
+      // 一覧の中での幅と、デスクトップ・スマホそれぞれの縦横比（admin/works-render.js の SIZES・RATIOS）
+      size: ['full', 'half', 'third'].includes(card.size) ? card.size : 'full',
+      rd: ['16:9', '21:9', '2:1', '3:2', '4:3', '1:1'].includes(card.rd) ? card.rd : '16:9',
+      rm: ['4:5', '1:1', '3:4', '2:3', '9:16'].includes(card.rm) ? card.rm : '4:5',
+      bg: color(card.bg),
+      d: layers(card.d),
+      m: layers(card.m),
+    },
   };
 }
 

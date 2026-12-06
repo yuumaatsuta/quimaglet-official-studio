@@ -65,7 +65,7 @@ export default defineConfig(({ mode }) => {
         },
         async transformIndexHtml(html) {
           const doc = await load();
-          const head = seoHeadHtml(doc.site, { members: doc.members ?? [], pages: doc.pages ?? {} });
+          const head = seoHeadHtml(doc.site, { members: doc.members ?? [], pages: doc.pages ?? {}, works: doc.works ?? [] });
           const desc = seoFields(doc.site).description.replace(/&/g, '&amp;').replace(/</g, '&lt;');
           return html
             .replace(/<!-- icons:start -->[\s\S]*?<!-- icons:end -->/, ICON_LINKS)

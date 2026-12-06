@@ -1,4 +1,5 @@
 import { applySeo } from './seo.js';
+import { WORKS, mountWorks, worksHtml } from './works.js';
 
 // サイトの文章とお知らせ。
 // 中身は public/content.json（管理画面 /admin/ から書き換える）を起動時に読み込んで、下の入れ物を書き換える。
@@ -7,7 +8,8 @@ import { applySeo } from './seo.js';
 // 部屋の中のクリック対象（hotspot）ごとのパネル内容。キーは Blender のオブジェクト名 `hs_<キー>` と対応する
 export const SECTIONS = {
   about: { label: 'About', kicker: 'Bookshelf', title: 'About', body: '' },
-  works: { label: 'Works', kicker: 'Desk', title: 'Works', body: '<p>ここに制作実績が入ります。</p>' },
+  // Works はカードを並べる（works.js）。大きなカードは「拡大」でホログラムごと広げて見る
+  works: { label: 'Works', kicker: 'Desk', title: 'Works', body: '<p>ここに制作実績が入ります。</p>', expandable: true, mount: mountWorks },
   news: { label: 'News', kicker: 'Poster', title: 'News', body: '<p>ここにお知らせが入ります。</p>' },
   goods: { label: 'Goods', kicker: 'Merch', title: 'Goods', body: '<p>グッズの情報はここに入ります。</p>' },
   contact: { label: 'Contact', kicker: 'Telephone', title: 'Contact', body: '<p>お問い合わせはこちらから。</p>' },
@@ -108,13 +110,19 @@ export async function loadContent(timeoutMs = 4000) {
 
 export function applyContent(data) {
   // 検索エンジン・SNS 向けの設定（タイトル・説明文など）。管理画面で変えた後、まだ公開し直していなくても反映する
-  applySeo(data?.site, { members: data?.members ?? [], pages: data?.pages ?? {} });
+  applySeo(data?.site, { members: data?.members ?? [], pages: data?.pages ?? {}, works: data?.works ?? [] });
   const pages = data?.pages ?? {};
   for (const id of ['works', 'contact']) {
     const page = pages[id];
     if (!page) continue;
     if (page.title) SECTIONS[id].title = page.title;
     SECTIONS[id].body = textToHtml(page.body ?? '');
+  }
+  // 作品の一覧（管理画面の Works）。Works の本文は、一覧の上に出すはじめの文章になる
+  if (Array.isArray(data?.works) && data.works.length) {
+    WORKS.length = 0;
+    WORKS.push(...data.works.filter((w) => w?.title));
+    SECTIONS.works.body = worksHtml(pages.works?.body ? textToHtml(pages.works.body) : '');
   }
   if (pages.about) {
     if (pages.about.title) SECTIONS.about.title = pages.about.title;

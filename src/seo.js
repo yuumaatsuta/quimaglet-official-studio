@@ -80,12 +80,31 @@ export const LOGO_URL = `${SITE_URL}icon-512.png`;
 export const SHARE_IMAGE_URL = `${SITE_URL}share-image.jpg`;
 
 // 構造化データ（Google などが読む、サイトとバンドの説明）
-export function structuredData(site, { members = [], pages = {} } = {}) {
+// 作品の一覧：管理画面の Works（works）があればそれを、なければ Works の本文から読む
+export function seoWorks(works, pages = {}) {
+  const list = (works ?? []).filter((w) => w?.title);
+  if (!list.length) return parseWorks(pages?.works?.body).map((w) => ({ ...w, type: 'music' }));
+  const urls = (text) => String(text ?? '').match(/https?:\/\/[^\s<>"）)]+/g) ?? [];
+  return list.map((w) => ({
+    type: w.type,
+    kind: w.category ?? '',
+    name: w.title,
+    nameEn: w.titleEn ?? '',
+    date: w.date ?? '',
+    summary: w.summary ?? '',
+    credits: w.credits ?? '',
+    image: /^https?:/.test(w.artwork ?? '') ? w.artwork : '',
+    urls: [...urls(w.streaming), ...urls(w.videos), ...urls(w.links)].map(cleanUrl).filter(Boolean),
+  }));
+}
+
+export function structuredData(site, { members = [], pages = {}, works: workList = [] } = {}) {
   const f = seoFields(site);
   const creator = { '@type': 'Person', name: f.author };
   const email = String(pages?.contact?.body ?? '').match(/[\w.+-]+@[\w-]+\.[\w.-]+/)?.[0];
   const sameAs = officialLinks(site, pages);
-  const works = parseWorks(pages?.works?.body);
+  const all = seoWorks(workList, pages);
+  const works = all.filter((w) => w.type !== 'visual');
   return [
     {
       '@context': 'https://schema.org',
@@ -137,7 +156,10 @@ export function structuredData(site, { members = [], pages = {} } = {}) {
             track: works.map((w) => ({
               '@type': 'MusicRecording',
               name: w.name,
-              datePublished: w.date,
+              ...(w.nameEn ? { alternateName: w.nameEn } : {}),
+              ...(w.date ? { datePublished: w.date } : {}),
+              ...(w.summary ? { description: w.summary } : {}),
+              ...(w.image ? { image: w.image } : {}),
               byArtist: { '@id': BAND_ID },
               ...(w.urls[0] ? { url: w.urls[0] } : {}),
               ...(w.urls.length > 1 ? { sameAs: w.urls.slice(1) } : {}),
@@ -182,7 +204,25 @@ export function seoBodyHtml(doc = {}) {
           .join('')}</ul>`
       : '',
   );
-  section('works', pages.works?.title || 'Works', bodyText(pages.works?.body));
+  const works = seoWorks(doc.works, pages);
+  section(
+    'works',
+    pages.works?.title || 'Works',
+    (doc.works?.length && pages.works?.body?.trim() ? bodyText(pages.works.body) : '') +
+      (doc.works?.length
+        ? works
+            .map(
+              (w) =>
+                `<article><h3>${esc(w.name)}${w.nameEn ? ` (${esc(w.nameEn)})` : ''}</h3>` +
+                (w.kind || w.date ? `<p>${[w.kind && esc(w.kind), w.date && `<time>${esc(w.date)}</time>`].filter(Boolean).join(' / ')}</p>` : '') +
+                (w.summary ? bodyText(w.summary) : "") +
+                (w.credits ? bodyText(w.credits) : "") +
+                (w.urls.length ? `<ul>${w.urls.map((u) => `<li><a href="${esc(u)}" rel="noopener">${esc(u)}</a></li>`).join('')}</ul>` : '') +
+                '</article>',
+            )
+            .join('')
+        : bodyText(pages.works?.body)),
+  );
   const news = (doc.news ?? []).filter((n) => n?.title);
   section(
     'news',

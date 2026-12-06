@@ -695,10 +695,11 @@
         <div class="children tabs" role="tablist">
           <button type="button" class="node" role="tab" data-tab="news" aria-selected="true"><span class="icon">≡</span>News<span class="count" data-count="news"></span></button>
           <button type="button" class="node" role="tab" data-tab="about" aria-selected="false"><span class="icon">◇</span>About</button>
-          <button type="button" class="node" role="tab" data-tab="works" aria-selected="false"><span class="icon">▤</span>Works</button>
+          <button type="button" class="node" role="tab" data-tab="works" aria-selected="false"><span class="icon">▤</span>Works<span class="count" data-count="works"></span></button>
           <button type="button" class="node" role="tab" data-tab="goods" aria-selected="false"><span class="icon">▦</span>Goods<span class="count" data-count="goods"></span></button>
           <button type="button" class="node" role="tab" data-tab="members" aria-selected="false"><span class="icon">✣</span>Members<span class="count" data-count="members"></span></button>
           <button type="button" class="node" role="tab" data-tab="contact" aria-selected="false"><span class="icon">⇄</span>Contact</button>
+          <button type="button" class="node" role="tab" data-tab="media" aria-selected="false"><span class="icon">▧</span>Media</button>
         </div>
         <div class="separator"></div>
         <div class="nav-label">System / Site</div>
@@ -753,16 +754,37 @@
               </div>
             </section>
 
-            <section data-panel="works" data-title="Works" data-group="Content" hidden>
+            <section data-panel="works" data-title="Works（作品）" data-group="Content" hidden>
+              <p class="note">
+                Works を選ぶと、ロボットのホログラムに作品のカードが並びます（右上の「拡大」でホログラムごと広げて見られます）。<br />
+                作品の「編集」を押すと編集画面が開きます。「① 作品の情報」でタイトル・紹介文・ジャケット・ループ動画・写真・リンクを入れ、「② カードのデザイン」でカードを自由に配置します（画像をボタンにすることもできます）。「完了」で一覧に戻り、右上の「Save」でサイトに出ます。<br />
+                YouTube の動画と写真はホログラムの中で見られます。サイトの外へ出るのは「遷移リンク」（コンセプトページなど）だけです。上から順に並びます。
+              </p>
               <div class="panel">
-                <div class="panel-head">Works / Text</div>
+                <div class="panel-head">Works / Intro</div>
                 <div class="panel-body">
                   <label for="works-title">タイトル</label>
                   <input id="works-title" />
-                  <label for="works-body">本文（空行で段落。URL とメールアドレスはリンクになります）</label>
-                  <textarea id="works-body" class="tall"></textarea>
+                  <label for="works-body">はじめの文章（一覧の上に出ます。空でもよい）</label>
+                  <textarea id="works-body"></textarea>
                 </div>
               </div>
+              <div class="section">Works</div>
+              <div id="works-list"></div>
+              <div class="works-add">
+                <button type="button" id="works-add-music" class="add">＋ 楽曲を追加</button>
+                <button type="button" id="works-add-visual" class="add">＋ ビジュアル作品を追加（ステージデザイン・コンセプトアートなど）</button>
+              </div>
+              <datalist id="wk-categories">
+                <option value="Single"></option>
+                <option value="EP"></option>
+                <option value="Album"></option>
+                <option value="Music Video"></option>
+                <option value="Live"></option>
+                <option value="Stage Design"></option>
+                <option value="Concept Art"></option>
+                <option value="Artwork"></option>
+              </datalist>
             </section>
 
             <section data-panel="goods" data-title="Goods（グッズ）" data-group="Content" hidden>
@@ -797,6 +819,14 @@
                   <textarea id="contact-body" class="tall"></textarea>
                 </div>
               </div>
+            </section>
+
+            <section data-panel="media" data-title="Media（画像・動画の置き場）" data-group="Content" hidden>
+              <p class="note">
+                アップロードした画像と動画は、すべてここに入ります（Cloudflare の D1）。各所の「⬆ 画像を選ぶ」からも、パソコンから送るか、ここにあるものを選べます。画像の入力欄にファイルを直接ドロップしても送れます。<br />
+                「使っていない」ものだけ消せます（どこで使っているかは、保存前の画面の中身で調べます）。
+              </p>
+              <div id="media-panel"></div>
             </section>
 
             <section data-panel="site" data-title="サイト設定" data-group="System" hidden>
@@ -879,11 +909,11 @@
         </div>
         <label>本文</label>
         <textarea data-field="body"></textarea>
-        <label>画像（「画像を選ぶ」でアップロード。URL を直接書いてもよい。空でもよい）</label>
+        <label>画像（「⬆ 画像を選ぶ」でアップロードか Media から選ぶ。欄にファイルをドロップしてもよい。空でもよい）</label>
         <div class="img-field">
           <span class="thumb"></span>
           <input data-field="image" placeholder="https://..." />
-          <button type="button" data-act="upload">画像を選ぶ</button>
+          <button type="button" data-act="upload" class="pick">⬆ 画像を選ぶ</button>
         </div>
         <div class="row">
           <div style="flex: 0 0 11em">
@@ -925,11 +955,11 @@
         </div>
         <label>説明（サイズ・色・販売場所など）</label>
         <textarea data-field="note"></textarea>
-        <label>画像（「画像を選ぶ」でアップロード。URL を直接書いてもよい。空でもよい）</label>
+        <label>画像（「⬆ 画像を選ぶ」でアップロードか Media から選ぶ。欄にファイルをドロップしてもよい。空でもよい）</label>
         <div class="img-field">
           <span class="thumb"></span>
           <input data-field="image" placeholder="https://..." />
-          <button type="button" data-act="upload">画像を選ぶ</button>
+          <button type="button" data-act="upload" class="pick">⬆ 画像を選ぶ</button>
         </div>
         <label>購入ページの URL（空でもよい）</label>
         <input data-field="url" placeholder="https://..." />
@@ -972,11 +1002,11 @@
         <input data-field="roles" />
         <label>紹介文（空行で段落）</label>
         <textarea data-field="bio"></textarea>
-        <label>写真（「画像を選ぶ」でアップロード。URL を直接書いてもよい。空でもよい）</label>
+        <label>写真（「⬆ 画像を選ぶ」でアップロードか Media から選ぶ。欄にファイルをドロップしてもよい。空でもよい）</label>
         <div class="img-field">
           <span class="thumb"></span>
           <input data-field="image" placeholder="https://..." />
-          <button type="button" data-act="upload">画像を選ぶ</button>
+          <button type="button" data-act="upload" class="pick">⬆ 画像を選ぶ</button>
         </div>
         <label>リンク（1 行に 1 つ「名前 URL」。例：Instagram https://www.instagram.com/...）</label>
         <textarea data-field="links" placeholder="Instagram https://..."></textarea>
@@ -998,6 +1028,8 @@
     <script type="module">
       // 中身は Cloudflare の D1 に保存する（backend/src/worker.js）。この画面は Cloudflare Access のログインの内側にある。
       // 保存すると、サイトには 1 分ほどで反映される（デプロイは要らない）
+      import { collectWorks, fillWorks, initWorks } from './works-admin.js';
+      import { initMedia, loadMedia, pickMedia } from './media-admin.js';
       const $ = (id) => document.getElementById(id);
       // 下のステータスバーに文を、右上の表示に状態（LED）を出す。kind：'' 作業中 / ok / error
       const SYNC = { '': ['busy', 'WORKING'], ok: ['ok', 'SYNCED'], error: ['error', 'ERROR'] };
@@ -1019,6 +1051,7 @@
       let version = 0;
       let siteUrl = '';
       let dirty = false;
+      let worksMigrated = false;
 
       async function api(path, options = {}) {
         const res = await fetch(path, { credentials: 'same-origin', ...options });
@@ -1044,8 +1077,15 @@
           fillForm(doc);
           $('editor').hidden = false;
           $('save').disabled = false;
-          dirty = false;
-          status(updatedAt ? `最後の保存：${fmt(updatedAt)}（${updatedBy}）` : '読み込みました', 'ok');
+          dirty = worksMigrated;
+          status(
+            worksMigrated
+              ? 'Works の本文から作品を作りました。Works で中身を確かめて「保存」を押してください'
+              : updatedAt
+                ? `最後の保存：${fmt(updatedAt)}（${updatedBy}）`
+                : '読み込みました',
+            'ok',
+          );
         } catch (err) {
           $('denied').hidden = false;
           $('denied-note').textContent =
@@ -1086,6 +1126,11 @@
         $('site-favicon').value = doc.site?.favicon ?? '';
         $('site-og').value = doc.site?.ogImage ?? '';
         for (const box of document.querySelectorAll('.site-img')) refresh(box);
+        // 作品。前の形（本文に作品を並べたもの）なら、そこから作品を作る
+        if (fillWorks(doc)) {
+          $('works-body').value = '';
+          worksMigrated = true;
+        }
         // 検索・共有の設定。空なら既定の文を入れて見せる
         for (const [key, id] of Object.entries(SEO_FIELDS)) $(id).value = doc.site?.[key] || SEO_DEFAULTS[key];
         countChars();
@@ -1153,7 +1198,14 @@
           if (act === 'remove' && confirm({ news: 'このお知らせを削除しますか？', goods: 'このグッズを削除しますか？', members: 'このメンバーを削除しますか？' }[id])) node.remove();
           if (act === 'up' && node.previousElementSibling) node.previousElementSibling.before(node);
           if (act === 'down' && node.nextElementSibling) node.nextElementSibling.after(node);
-          if (act === 'upload') pickImage(node);
+          if (act === 'upload')
+            pickMedia({ kind: 'image' }).then(([it]) => {
+              if (!it) return;
+              node.querySelector('[data-field="image"]').value = it.url;
+              refresh(node);
+              dirty = true;
+              status('画像を入れました。「保存」を押すとサイトに出ます', 'ok');
+            });
         });
       }
       $('news-add').addEventListener('click', () => {
@@ -1275,6 +1327,7 @@
         $('page-title').textContent = panel.dataset.title;
         document.querySelector('main').scrollTop = 0;
         if (tab === 'history') loadHistory();
+        if (tab === 'media') loadMedia();
       });
 
       // ---------- 履歴 ----------
@@ -1339,6 +1392,7 @@
             contact: { title: $('contact-title').value.trim() || 'Contact', body: $('contact-body').value.trim() },
           },
           members: readList('members').filter((m) => m.name),
+          works: collectWorks(),
           news: readList('news')
             .filter((n) => n.title || n.body)
             .map((n) => ({ ...n, publishAt: fromLocalInput(n.publishAt) })),
@@ -1375,6 +1429,8 @@
         if (dirty) e.preventDefault();
       });
 
+      initWorks({ api, status, shrink, markDirty: () => (dirty = true) });
+      initMedia({ api, status, shrink, collect });
       load();
     </script>
   </body>

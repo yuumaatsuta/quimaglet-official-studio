@@ -89,8 +89,19 @@ VITE_CONTENT_API=https://quimaglet-api.＜サブドメイン＞.workers.dev
 | 公開日時 | 入れておくと、その時刻からサイトに出ます（予約投稿）。 |
 | 画像 | 「画像を選ぶ」でアップロードします。長い辺が 1600px の WebP に自動で縮めて保存します。 |
 | 履歴 | 前の版を画面に読み込み、「保存」でその内容に戻せます。 |
+| Works | 一覧の「編集」で編集画面が開きます。「① 作品の情報」に音源・ジャケット・動画・背景のループ動画・写真・遷移リンクを入れ、「② カードのデザイン」でカードを自由に配置します（デスクトップとスマホを別々に。スマホ用が無ければデスクトップ用を縮めて出します）。ボタンは画像にもできます。「完了」のあと「Save」で保存します。 |
+| Media | アップロードした画像と動画の置き場です。ドロップかクリックで送れます。どこで使っているかが出て、使っていないものだけ消せます。各所の「⬆ 画像を選ぶ」からも、パソコンから送るか Media にあるものを選べます。 |
 
 メンバーを増やすときは、手順 3-3 の Policies と、Google Cloud のテストユーザーの両方にメールアドレス（Google アカウント）を足します。
+
+## 表を足したとき
+
+`schema.sql` に表を足したら（例：Works のループ動画を入れる `media`・`media_chunks`）、本番の D1 にも作ってから Worker を公開し直します。`CREATE TABLE IF NOT EXISTS` なので、何度流しても今の中身は消えません。
+
+```sh
+npx wrangler d1 execute quimaglet --remote --file schema.sql
+npm run deploy
+```
 
 ## 手元で試す
 
@@ -107,6 +118,9 @@ VITE_CONTENT_API=http://127.0.0.1:8788 npx vite     # サイトがこの中身�
 | --- | --- |
 | `src/worker.js` | API の本体です。公開側と管理画面側は同じコードで、`ROLE` で切り替えます。Access の JWT（ログインの証明）もここで確かめます。 |
 | `admin/index.html` | 管理画面 |
+| `admin/works-render.js` | Works のカードと写真のグリッドを描きます。サイト（`src/works.js`）も同じファイルを読むので、管理画面で見たとおりにサイトに出ます。 |
+| `admin/works-admin.js` | 管理画面の Works の入力欄と、カードのエディタ |
+| `admin/media-admin.js` | 管理画面の Media と、画像・動画の選び窓（`GET /api/admin/library`・`DELETE /api/admin/library/…`） |
 | `schema.sql` | D1 の表 |
 | `scripts/seed.mjs` | `public/content.json` を D1 に入れる SQL を作ります。 |
 | `scripts/setup.mjs` | はじめの準備をまとめて行います。 |

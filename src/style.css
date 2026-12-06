@@ -521,6 +521,192 @@ body:not(.is-holo) .holo-beam {
   background: rgba(60, 140, 255, 0.35);
 }
 
+/* 拡大（Works）：ホログラムの幅を広げる。カードは幅に合わせて同じ見た目のまま大きくなる */
+.panel {
+  transition: width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.panel.is-wide {
+  width: min(1320px, calc(100vw - 2 * var(--pad)));
+}
+.panel-expand {
+  position: absolute;
+  top: 14px;
+  right: 56px;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--holo-edge);
+  border-radius: 50%;
+  background: rgba(30, 90, 220, 0.2);
+  cursor: pointer;
+}
+.panel-expand:hover {
+  background: rgba(60, 140, 255, 0.35);
+}
+/* 角を外へ向けた 2 つの鉤（広げる）。広げている間は内へ向ける（戻す） */
+.panel-expand span {
+  position: absolute;
+  inset: 9px;
+  filter: drop-shadow(0 0 3px rgba(80, 170, 255, 0.8));
+  transition: transform 0.3s;
+}
+.panel-expand span::before,
+.panel-expand span::after {
+  content: '';
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border: 0 solid var(--holo-fg);
+}
+.panel-expand span::before {
+  top: 0;
+  right: 0;
+  border-width: 1.5px 1.5px 0 0;
+}
+.panel-expand span::after {
+  bottom: 0;
+  left: 0;
+  border-width: 0 0 1.5px 1.5px;
+}
+.panel.is-wide .panel-expand span {
+  transform: scale(0.55);
+}
+@media (max-width: 760px) {
+  .panel-expand {
+    display: none;
+  }
+}
+
+/* Works の一覧（カードは backend/admin/works-render.js が描く） */
+/* カードの幅（管理画面の「一覧での幅」）。6 列の格子に、1 列ぶん・半分・3 分の 1 で並べる。
+   ホログラムが狭いときは、半分のものも 1 列ぶんに、3 分の 1 のものは半分にする */
+.works-wrap {
+  container-type: inline-size;
+}
+.works {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 26px 18px;
+  align-items: start;
+  margin-top: 6px;
+}
+.work {
+  grid-column: span 6;
+  min-width: 0;
+}
+.work.is-half {
+  grid-column: span 3;
+}
+.work.is-third {
+  grid-column: span 2;
+}
+@container (max-width: 900px) {
+  .work.is-third {
+    grid-column: span 3;
+  }
+}
+@container (max-width: 560px) {
+  .work.is-half,
+  .work.is-third {
+    grid-column: span 6;
+  }
+}
+.work .wk-card {
+  box-shadow:
+    0 0 0 1px rgba(150, 210, 255, 0.35),
+    0 0 26px rgba(60, 140, 255, 0.25);
+}
+
+/* 写真・動画を大きく見る（works.js）。ホログラムの上に重ねる */
+.wk-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding: max(48px, 6vh) max(16px, 5vw);
+  background: rgba(2, 6, 20, 0.86);
+  backdrop-filter: blur(6px);
+  animation: wk-fade 0.25s ease-out;
+}
+@keyframes wk-fade {
+  from {
+    opacity: 0;
+  }
+}
+.wk-viewer-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  touch-action: pan-y;
+}
+.wk-viewer-photo {
+  margin: 0;
+  max-width: 100%;
+  max-height: 100%;
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+}
+.wk-viewer-photo img {
+  max-width: 100%;
+  max-height: calc(100vh - 2 * max(48px, 6vh) - 40px);
+  object-fit: contain;
+  box-shadow: 0 0 40px rgba(60, 140, 255, 0.3);
+}
+.wk-viewer-photo figcaption {
+  color: #cfe6ff;
+  font-size: 13px;
+  text-align: center;
+}
+.wk-viewer-video {
+  width: min(100%, calc((100vh - 2 * max(48px, 6vh)) * 16 / 9));
+  aspect-ratio: 16 / 9;
+}
+.wk-viewer-video iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.wk-viewer-close,
+.wk-viewer-nav {
+  position: absolute;
+  border: 1px solid var(--holo-edge);
+  border-radius: 50%;
+  background: rgba(30, 90, 220, 0.25);
+  color: var(--holo-fg);
+  cursor: pointer;
+  line-height: 1;
+}
+.wk-viewer-close {
+  top: 14px;
+  right: 14px;
+  width: 38px;
+  height: 38px;
+  font-size: 18px;
+}
+.wk-viewer-nav {
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  margin-top: -22px;
+  font-size: 26px;
+}
+.wk-viewer-nav.is-prev {
+  left: 0;
+}
+.wk-viewer-nav.is-next {
+  right: 0;
+}
+.wk-viewer-count {
+  position: absolute;
+  bottom: -30px;
+  color: var(--holo-accent);
+  font: 12px/1 monospace;
+  letter-spacing: 0.2em;
+}
+
 .panel-kicker {
   margin: 0 0 6px;
   color: var(--holo-accent);

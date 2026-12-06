@@ -24,3 +24,19 @@ CREATE TABLE IF NOT EXISTS images (
   at TEXT NOT NULL,
   by TEXT NOT NULL
 );
+
+-- Works のカードの背景のループ動画。D1 の 1 行（2MB）に入らないので media_chunks に 1.8MB ずつ分けて持つ
+CREATE TABLE IF NOT EXISTS media (
+  key TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  chunks INTEGER NOT NULL,
+  at TEXT NOT NULL,
+  by TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS media_chunks (
+  key TEXT NOT NULL,
+  idx INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  PRIMARY KEY (key, idx)
+);

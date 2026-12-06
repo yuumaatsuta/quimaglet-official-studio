@@ -10,9 +10,23 @@ export function createPanel(sections, { onOpen, onClose, onClosing, onRequest, g
   const title = document.getElementById('panel-title');
   const body = document.getElementById('panel-body');
   const closeButton = panel.querySelector('.panel-close');
+  // 「拡大」：ホログラムの幅を広げる（section.expandable のページだけ。Works のカードを大きく見る）
+  const expandButton = panel.querySelector('.panel-expand');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let returnFocus = null;
   let closing = false;
+  // section.mount(body) が返した片付け（動画を止めるなど）
+  let unmount = null;
+  const cleanup = () => {
+    unmount?.();
+    unmount = null;
+  };
+  const setWide = (on) => {
+    panel.classList.toggle('is-wide', on);
+    expandButton?.setAttribute('aria-pressed', String(on));
+    expandButton?.setAttribute('aria-label', on ? '元の大きさに戻す' : '拡大して見る');
+  };
+  expandButton?.addEventListener('click', () => setWide(!panel.classList.contains('is-wide')));
 
   let openSeq = 0;
   async function open(id) {
@@ -24,7 +38,11 @@ export function createPanel(sections, { onOpen, onClose, onClosing, onRequest, g
     panel.classList.remove('is-closing');
     kicker.textContent = section.kicker ?? '';
     title.textContent = section.title;
+    cleanup();
     body.innerHTML = section.body;
+    if (expandButton) expandButton.hidden = !section.expandable;
+    if (!section.expandable) setWide(false);
+    unmount = section.mount?.(body) ?? null;
     body.scrollTop = 0;
     panel.scrollTop = 0;
     panel.hidden = false;
@@ -57,6 +75,7 @@ export function createPanel(sections, { onOpen, onClose, onClosing, onRequest, g
     panel.classList.remove('is-warming');
     if (panel.hidden || closing) return;
     closing = true;
+    cleanup();
     scrim.hidden = true;
     history.replaceState(null, '', location.pathname + location.search);
     returnFocus?.focus?.({ preventScroll: true });
