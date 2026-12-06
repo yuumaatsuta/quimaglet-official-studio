@@ -1379,6 +1379,22 @@ renderer.setAnimationLoop((now) => {
 
 // ---------- 起動完了 ----------
 
+// 拡大されたままになったら、元の大きさに戻す。ページ全体が拡大できない作り（touch-action: none）なので、
+// 一度拡大されると指では戻せない。表示の設定を一瞬「最大 1 倍」にすると、iPhone でも等倍に戻る
+const viewportMeta = document.querySelector('meta[name="viewport"]');
+let unzoomTimer = 0;
+function unzoom() {
+  const vv = window.visualViewport;
+  if (!vv || !viewportMeta || vv.scale <= 1.01) return;
+  const base = viewportMeta.content.replace(/,\s*maximum-scale=[\d.]+/, '');
+  viewportMeta.content = `${base}, maximum-scale=1`;
+  setTimeout(() => (viewportMeta.content = base), 300);
+}
+window.visualViewport?.addEventListener('resize', () => {
+  clearTimeout(unzoomTimer);
+  unzoomTimer = setTimeout(unzoom, 250);
+});
+
 const boot = document.getElementById('boot');
 // ?loading のように付けると、読み込みが終わってもローディング画面を消さない（見た目の確認用。
 // ロゴの外をクリックするとロゴの点灯をやり直す。ロゴに触れるとグリッチ）
@@ -1392,6 +1408,7 @@ if (new URLSearchParams(location.search).has('loading')) {
   });
 } else {
   requestAnimationFrame(() => {
+    unzoom();
     boot.classList.add('is-done');
     boot.addEventListener('transitionend', () => boot.remove(), { once: true });
   });

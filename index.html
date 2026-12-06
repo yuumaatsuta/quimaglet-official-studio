@@ -75,6 +75,14 @@
             clearTimeout(timer); timer = setTimeout(function () { w.classList.remove('is-glitch'); }, 600);
           }
           w.addEventListener('pointerdown', glitch);
+          // ロゴの連打で拡大しないように：続けて触れたときと、iPhone のピンチの拡大を止める
+          var boot = document.getElementById('boot'), last = 0;
+          boot.addEventListener('touchend', function (e) {
+            var now = Date.now();
+            if (now - last < 400) e.preventDefault();
+            last = now;
+          }, { passive: false });
+          boot.addEventListener('gesturestart', function (e) { e.preventDefault(); });
           w.addEventListener('pointerenter', function (e) { if (e.pointerType === 'mouse') glitch(); });
         })();
       </script>
