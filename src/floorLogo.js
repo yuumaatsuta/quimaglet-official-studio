@@ -130,6 +130,7 @@ export async function buildFloorLogo(manager) {
     const span = w * Math.abs(Math.cos(p.yaw)) + depth * Math.abs(Math.sin(p.yaw));
     // 前後のずれは単語の正面（目に向かう向き）にかける。真後ろにずらすと、斜めから見て横にずれて見える
     letter.position.set(cursor + span / 2, 0, p.dz);
+    letter.userData.radius = Math.max(span, depth) / 2; // 床の上での広がり（ほかの物に重ならないかを見るのに使う）
     cursor += span + LOGO.gap + p.gap;
     word.add(letter);
   });
@@ -148,6 +149,58 @@ export async function buildFloorLogo(manager) {
       // ラグの上では接地の影を濃く（暗い色の毛足の上でも、文字が載っているのが分かるように）
       letter.traverse((o) => o.userData.contact && (o.material.opacity = lift ? 1 : 0.9));
     }
+  };
+
+  // 重なってはいけない物（家具・ブラウン管のタワー・棚。studioRoom.js が渡す）。
+  // 床の上の広がり（x・z の範囲）を、いま見えている置き方で測る
+  let obstacles = [];
+  group.userData.setObstacles = (list) => {
+    obstacles = list;
+    lastKey = null;
+  };
+  const footprints = () =>
+    obstacles.map((obj) => {
+      const box = new THREE.Box3();
+      obj.updateWorldMatrix(true, true);
+      obj.traverseVisible((o) => o.isMesh && box.expandByObject(o, true));
+      return box;
+    });
+  // 文字のどれかが、物にかかるか。
+  //   床の上：物の床の広がり（＋すき間 CLEAR）に入る
+  //   画面の上：project（深さのある点 → 画面の -1〜1）で写した四角が、物の見えている四角と重なる（前後に離れていても、かぶって見えるもの）
+  const CLEAR = 0.06;
+  const corners = (x0, y0, z0, x1, y1, z1) => [
+    [x0, y0, z0], [x1, y0, z0], [x0, y1, z0], [x1, y1, z0],
+    [x0, y0, z1], [x1, y0, z1], [x0, y1, z1], [x1, y1, z1],
+  ];
+  const rect = (pts, project) => {
+    const r = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    for (const [x, y, z] of pts) {
+      const [sx, sy] = project(x, y, z);
+      r.x0 = Math.min(r.x0, sx);
+      r.y0 = Math.min(r.y0, sy);
+      r.x1 = Math.max(r.x1, sx);
+      r.y1 = Math.max(r.y1, sy);
+    }
+    return r;
+  };
+  const overlaps = (boxes, project) => {
+    const p = new THREE.Vector3();
+    const shown = boxes.filter((b) => !b.isEmpty()).map((b) => ({ b, r: rect(corners(b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z), project) }));
+    word.updateMatrix();
+    const h = LOGO.height * word.scale.x;
+    for (const letter of word.children) {
+      if (!letter.isGroup) continue;
+      p.copy(letter.position).applyMatrix4(word.matrix);
+      const r = letter.userData.radius * word.scale.x;
+      const lr = rect(corners(p.x - r, p.y, p.z - r, p.x + r, p.y + h, p.z + r), project);
+      for (const { b, r: or } of shown) {
+        const c = r + CLEAR;
+        if (p.x + c > b.min.x && p.x - c < b.max.x && p.z + c > b.min.z && p.z - c < b.max.z) return true;
+        if (lr.x1 > or.x0 && lr.x0 < or.x1 && lr.y1 > or.y0 && lr.y0 < or.y1) return true;
+      }
+    }
+    return false;
   };
 
   // 画面の形に合わせて置き直す（横長はそのまま、縦長は手前・斜め・左寄せ）
@@ -190,7 +243,22 @@ export async function buildFloorLogo(manager) {
           if (fits(mid)) hi = mid;
           else lo = mid;
         }
-        fits(hi);
+        // ただし、ほかの物（ソファ・ブラウン管・楽器など）にかかる手前で下がるのを止める。
+        // ありえないほど横長の画面では足元が少し画面の下に切れるが、物に重なるよりよい
+        const boxes = footprints();
+        const project = (x, y, z) => {
+          const k = toWinL(z);
+          return [(eye.x + (x - eye.x) * k - win.cx) / win.halfW, (eye.y + (y - eye.y) * k - win.cy) / win.halfH];
+        };
+        let stop = hi;
+        for (let dz = 0; dz <= hi; dz += 0.02) {
+          fits(dz);
+          if (overlaps(boxes, project)) {
+            stop = Math.max(0, dz - 0.02);
+            break;
+          }
+        }
+        fits(Math.min(hi, stop));
       }
       return;
     }

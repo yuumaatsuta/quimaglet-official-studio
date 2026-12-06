@@ -209,6 +209,13 @@ export async function buildStudioRoom(onProgress, contentReady) {
     target: towerTarget, rand: towerRand, armMaterial: steel,
   });
   group.add(rightTower, leftTower);
+  // 床の QUIMAGLET が奥へ下がるとき、重なってはいけない物（宙に浮くロボットは除く）
+  floorLogo.userData.setObstacles([
+    ...furniture.filter((_, i) => !FURNITURE[i].float && !FURNITURE[i].wander),
+    rightTower,
+    leftTower,
+    ribbonShelf.group,
+  ]);
   await nextTask();
   // 大きな物（ソファ・中央のブラウン管・タワー）の周りの床（ラグ）と壁の暗がり
   const occ = [
