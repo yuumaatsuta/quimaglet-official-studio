@@ -16,7 +16,7 @@ function workHtml(w) {
   const facts = [w.category, fmtDate(w.date)].filter(Boolean).map(esc).join(' / ');
   const linkList = [...lines(w.streaming), ...lines(w.videos), ...lines(w.links)];
   return [
-    `<article class="work is-${['half', 'third'].includes(w.card?.size) ? w.card.size : 'full'}" id="${id}" aria-labelledby="${id}-t">`,
+    `<article class="work is-${['half', 'third'].includes(w.card?.size) ? w.card.size : 'full'} is-m-${['half', 'third'].includes(w.card?.sizeM) ? w.card.sizeM : 'full'}" id="${id}" aria-labelledby="${id}-t">`,
     `<h3 class="sr-only" id="${id}-t">${esc(w.title)}${w.titleEn ? ` (${esc(w.titleEn)})` : ''}</h3>`,
     `<div class="wk-wrap${m ? ' has-m' : ''}">${cardHtml(w, 'd', { layers: d })}${m ? cardHtml(w, 'm', { layers: m }) : ''}</div>`,
     galleryHtml(w),
@@ -39,6 +39,18 @@ export function mountWorks(root) {
   loadFonts(WORKS.flatMap((w) => [resolveLayers(w, 'd'), resolveLayers(w, 'm')]));
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const videos = [...root.querySelectorAll('video[data-wk-video]')];
+  const scroller = root.closest('.panel') ?? null;
+  // 読み込みは、画面に入る前（下に 3 画面ぶん）から始めておく。流すのは画面に入ってから
+  const near = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting || still) continue;
+        if (e.target.preload === 'none') e.target.preload = 'auto';
+        near.unobserve(e.target);
+      }
+    },
+    { root: scroller, rootMargin: '0px 0px 300% 0px' },
+  );
   const io = new IntersectionObserver(
     (entries) => {
       for (const e of entries) {
@@ -49,9 +61,12 @@ export function mountWorks(root) {
         } else v.pause();
       }
     },
-    { root: root.closest('.panel') ?? null, threshold: 0.15 },
+    { root: scroller, threshold: 0.15 },
   );
-  for (const v of videos) io.observe(v);
+  for (const v of videos) {
+    near.observe(v);
+    io.observe(v);
+  }
 
   const onClick = (e) => {
     const zoom = e.target.closest('[data-wk-zoom]');
@@ -72,6 +87,7 @@ export function mountWorks(root) {
   root.addEventListener('click', onClick);
   return () => {
     io.disconnect();
+    near.disconnect();
     for (const v of videos) v.pause();
     root.removeEventListener('click', onClick);
     closeViewer();

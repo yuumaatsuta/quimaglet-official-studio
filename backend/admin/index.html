@@ -1052,6 +1052,9 @@
       let siteUrl = '';
       let dirty = false;
       let worksMigrated = false;
+      // 読み込んだとき（と最後に保存したとき）の中身。保存がぶつかったとき、自分が変えた所を見分けるのに使う
+      let baseDoc = null; // この画面の形（collect()）
+      let baseServer = null; // サーバーの形（読み込んだときのまま。相手が変えた所を見分ける）
 
       async function api(path, options = {}) {
         const res = await fetch(path, { credentials: 'same-origin', ...options });
@@ -1075,6 +1078,8 @@
           const { doc, version: v, updatedAt, updatedBy } = await api('/api/admin/content');
           version = v;
           fillForm(doc);
+          baseDoc = worksMigrated ? null : collect();
+          baseServer = doc;
           $('editor').hidden = false;
           $('save').disabled = false;
           dirty = worksMigrated;
@@ -1399,18 +1404,82 @@
         };
       }
 
+      // 保存がぶつかったとき（この画面を開いた後に、ほかの人や別のタブが保存していた）：
+      // 自分が変えた所は自分の内容、変えていない所は相手の内容にして重ねる。作品・お知らせは 1 件ずつ見る。
+      // 同じ作品を両方が変えていたら、自分の内容を残す（その名前を返して知らせる）
+      const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+      function mergeList(base = [], baseS = [], mine = [], theirs = [], key, both) {
+        const B = new Map(base.map((x) => [key(x), x]));
+        const BS = new Map(baseS.map((x) => [key(x), x]));
+        const M = new Map(mine.map((x) => [key(x), x]));
+        const out = [];
+        for (const t of theirs) {
+          const k = key(t);
+          if (!M.has(k)) {
+            if (!B.has(k)) out.push(t); // 相手が足したもの
+            continue; // 自分が消したもの
+          }
+          const m = M.get(k);
+          if (same(m, B.get(k))) out.push(t);
+          else {
+            if (BS.has(k) && !same(t, BS.get(k))) both.push(m.title || m.name || k);
+            out.push(m);
+          }
+        }
+        // 自分が足したもの（自分の並びの位置に入れる）
+        mine.forEach((m, i) => {
+          const k = key(m);
+          if (!B.has(k) && !theirs.some((t) => key(t) === k)) out.splice(Math.min(i, out.length), 0, m);
+        });
+        return out;
+      }
+      function mergeDocs(base, baseS, mine, theirs) {
+        const both = [];
+        const pick = (a, b, c) => (same(a, b) ? c : a);
+        const pages = { ...theirs.pages };
+        for (const k of new Set([...Object.keys(mine.pages ?? {}), ...Object.keys(base.pages ?? {})])) pages[k] = pick(mine.pages?.[k], base.pages?.[k], theirs.pages?.[k]);
+        return {
+          both,
+          doc: {
+            ...theirs,
+            site: pick(mine.site, base.site, theirs.site),
+            pages,
+            members: pick(mine.members, base.members, theirs.members),
+            works: mergeList(base.works, baseS.works, mine.works, theirs.works ?? [], (w) => w.id, both),
+            news: mergeList(base.news, baseS.news, mine.news, theirs.news ?? [], (n) => n.id || n.title, both),
+          },
+        };
+      }
+
+      const put = (doc) => api('/api/admin/content', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doc, baseVersion: version }) });
+
       $('save').addEventListener('click', async () => {
         $('save').disabled = true;
         status('保存中…');
         try {
-          const res = await api('/api/admin/content', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ doc: collect(), baseVersion: version }),
-          });
+          let doc = collect();
+          let note = '';
+          let res;
+          try {
+            res = await put(doc);
+          } catch (err) {
+            if (err.status !== 409 || !baseDoc) throw err;
+            // ぶつかった：いまの中身を読み直して重ねてから、もう一度保存する
+            status('ほかの保存と重ねています…');
+            const latest = await api('/api/admin/content');
+            const merged = mergeDocs(baseDoc, baseServer ?? {}, doc, latest.doc);
+            version = latest.version;
+            doc = merged.doc;
+            res = await put(doc);
+            fillForm(doc);
+            note = merged.both.length ? `（ほかの人も変えていた「${merged.both.join('」「')}」は、この画面の内容にしました）` : '（この画面を開いた後のほかの保存とも重ねました）';
+          }
           version = res.version;
+          baseDoc = collect();
+          // サーバーの形の控えも取り直す（次にぶつかったとき用）
+          baseServer = await api('/api/admin/content').then((r) => (r.version === version ? r.doc : null)).catch(() => null);
           dirty = false;
-          status(`保存しました（${fmt(res.updatedAt)}）。サイトには 1 分ほどで出ます`, 'ok');
+          status(`保存しました（${fmt(res.updatedAt)}）${note}。サイトには 1 分ほどで出ます`, 'ok');
         } catch (err) {
           status(
             err.status === 409

@@ -2,14 +2,20 @@
 // カードの描き方はサイトと同じ works-render.js。ここで見た見た目のままサイトのホログラムに出る。
 //
 // エディタの操作
-//   クリックで選ぶ（Shift で複数）・ドラッグで動かす（端や中央、ほかのレイヤーに吸い付く。Ctrl を押している間は吸い付かない）
+//   クリックで選ぶ（Shift か Ctrl で複数）・ドラッグで動かす（端や中央、ほかのレイヤーに吸い付く。Ctrl を押している間は吸い付かない）
 //   四隅と辺のつまみで大きさ（Shift で縦横比を保つ・Alt で中心から）、上の丸いつまみで回転（Shift で 15° ずつ）
 //   矢印キーで少しずつ動かす（Shift で大きく）・Delete で消す・Ctrl+Z / Ctrl+Shift+Z で戻す / やり直す
 //   Ctrl+D で複製・Ctrl+C / Ctrl+V でコピーと貼り付け・Ctrl+] / Ctrl+[ で前面へ / 背面へ
 import {
   ARTBOARDS,
   RATIOS,
+  GRID_COLS,
+  autoGrid,
+  packGrid,
+  parseRatio,
+  refit,
   SIZES,
+  SIZES_M,
   boardOf,
   BINDINGS,
   BLENDS,
@@ -55,7 +61,8 @@ function blankWork(type) {
     loop: { src: '', poster: '' },
     gallery: [],
     shuffle: true,
-    card: { template: '', bg: '', d: null, m: null, size: 'full', rd: '16:9', rm: '4:5' },
+    card: { template: '', bg: '', d: null, m: null, size: 'full', sizeM: 'full', rd: '16:9', rm: '4:5' },
+    grid: { d: null, m: null },
   };
 }
 
@@ -90,7 +97,7 @@ function migrate(body) {
 export function fillWorks(doc) {
   const list = doc.works?.length ? clone(doc.works) : null;
   let migrated = false;
-  if (list) works = list.map((w) => ({ ...blankWork(w.type), ...w, loop: { src: '', poster: '', ...w.loop }, card: { template: '', bg: '', d: null, m: null, size: 'full', rd: '16:9', rm: '4:5', ...w.card } }));
+  if (list) works = list.map((w) => ({ ...blankWork(w.type), ...w, loop: { src: '', poster: '', ...w.loop }, grid: { d: null, m: null, ...w.grid }, card: { template: '', bg: '', d: null, m: null, size: 'full', sizeM: 'full', rd: '16:9', rm: '4:5', ...w.card } }));
   else {
     works = migrate(doc.pages?.works?.body) ?? [];
     migrated = works.length > 0;
@@ -115,7 +122,7 @@ function itemHtml(w) {
   return `<div class="news-item wk-item${w.status === 'draft' ? ' is-draft' : ''}" data-id="${esc(w.id)}">
     <div class="wk-head" data-act="edit" title="編集画面を開く">
       <div class="wk-thumb">${thumbHtml(w)}</div>
-      <div class="wk-head-text"><b>${esc(w.title || '（タイトル未入力）')}</b><span>${esc([music ? '楽曲' : 'ビジュアル', w.category, w.date, SIZES[w.card.size || 'full']].filter(Boolean).join(' · '))}</span></div>
+      <div class="wk-head-text"><b>${esc(w.title || '（タイトル未入力）')}</b><span>${esc([music ? '楽曲' : 'ビジュアル', w.category, w.date, `PC ${SIZES[w.card.size || 'full'].split('（')[0]}・スマホ ${SIZES_M[w.card.sizeM || 'full'].split('（')[0]}`].filter(Boolean).join(' · '))}</span></div>
       <span class="pill ${w.status === 'draft' ? 'draft' : 'live'}">${w.status === 'draft' ? '下書き' : '公開中'}</span>
       <div class="wk-row-tools">
         <button type="button" class="primary" data-act="edit">編集</button>
@@ -154,7 +161,11 @@ function infoHtml(w) {
       ${f('タイトル（英字・ローマ字）', input('titleEn', 'Nyusui'))}
       ${f('種別（カードに出す言葉）', `<input data-k="category" list="wk-categories" value="${esc(w.category)}" />`)}
       ${f('日付（2024-07-17 か 2024-07）', input('date', '2024-07-17'))}
-      ${f('一覧での幅', `<select data-k="card.size">${Object.entries(SIZES).map(([k, t]) => `<option value="${k}"${(w.card.size || 'full') === k ? ' selected' : ''}>${t}</option>`).join('')}</select>`)}
+      ${f('一覧での幅（PC）', `<select data-k="card.size">${Object.entries(SIZES).map(([k, t]) => `<option value="${k}"${(w.card.size || 'full') === k ? ' selected' : ''}>${t}</option>`).join('')}</select>`)}
+      ${f('一覧での幅（スマホ）', `<select data-k="card.sizeM">${Object.entries(SIZES_M).map(([k, t]) => `<option value="${k}"${(w.card.sizeM || 'full') === k ? ' selected' : ''}>${t}</option>`).join('')}</select>`)}
+    </div>
+    <p class="wke-muted">横に 2 つ・3 つ並べるときは、「② カードのデザイン」で PC の縦横比を縦長（4:5・3:4 など）にすると収まりがよくなります。</p>
+    <div class="wk-grid">
     </div>
     ${f('紹介文（1〜3 文。カードの {summary} と、検索・AI が読む説明になります）', area('summary', '', 3), true)}
     ${f('クレジット（1 行に 1 つ。例：作詞 渡辺 美月）', area('credits', '作詞 渡辺 美月\n作曲 熱田 悠馬\nMV 監督 …', 3), true)}
@@ -284,8 +295,8 @@ function infoChanged() {
   infoTimer = setTimeout(() => {
     const t = ed.work.card.template || defaultTemplate(ed.work);
     if (ed.auto.d) {
-      ed.layers.d = templateLayers(t, ed.work, 'd');
-      if (ed.auto.m) ed.layers.m = templateLayers(t, ed.work, 'm');
+      ed.layers.d = templateLayers(t, workView(), 'd');
+      if (ed.auto.m) ed.layers.m = templateLayers(t, workView(), 'm');
     }
     renderInfoPreview();
   }, 150);
@@ -354,8 +365,9 @@ function buildEditor() {
       <div class="wke-seg wke-modes" data-ref="modes">
         <button type="button" data-mode="info">① 作品の情報</button>
         <button type="button" data-mode="design">② カードのデザイン</button>
+        <button type="button" data-mode="photos">③ 写真の配置</button>
       </div>
-      <div class="wke-seg" data-ref="variants" data-design>
+      <div class="wke-seg" data-ref="variants">
         <button type="button" data-v="d">Desktop <small>16:9</small></button>
         <button type="button" data-v="m">Mobile <small>4:5</small></button>
       </div>
@@ -387,9 +399,17 @@ function buildEditor() {
         <button type="button" data-cmd="m-from-d">デスクトップ用をコピーして作る</button>
         <button type="button" data-cmd="m-from-template">テンプレートから作る</button>
       </div>
-      <p class="wke-hint">クリックで選ぶ（Shift で複数）・ドラッグで移動（Ctrl で吸着なし）・つまみで大きさと回転（Shift で比率 / 15°）・矢印キーで微調整・Delete で削除・Ctrl+Z で戻す</p>
+      <p class="wke-hint">クリックで選ぶ（Shift か Ctrl で複数）・ドラッグで移動（Ctrl で吸着なし）・つまみで大きさと回転（Shift で比率 / 15°）・矢印キーで微調整・Delete で削除・Ctrl+Z で戻す</p>
     </div>
     <aside class="wke-side wke-props"><div class="wke-side-head" data-ref="propsHead">Card</div><div data-ref="props"></div></aside>
+    <div class="wke-photos">
+      <aside class="wke-side"><div class="wke-side-head">Photos</div><div data-ref="pList"></div></aside>
+      <div class="wkp-stage" data-ref="pStage">
+        <div class="wkp-canvas" data-ref="pCanvas"></div>
+        <p class="wkp-note" data-ref="pEmpty">いまは自動の並びです。右の「この並びから自由に配置する」で、マス目の上で決められるようになります。</p>
+      </div>
+      <aside class="wke-side wke-props"><div class="wke-side-head" data-ref="pHead">Grid</div><div data-ref="pProps"></div></aside>
+    </div>
     <div class="wke-info">
       <div class="wki-form" data-ref="form"></div>
       <aside class="wki-side">
@@ -419,10 +439,11 @@ function buildEditor() {
   addEventListener('pointermove', onDragMove);
   addEventListener('pointerup', onDragEnd);
   addEventListener('keydown', onKey);
-  addEventListener('resize', () => !ed.el.hidden && ed.mode === 'design' && renderBoard());
+  addEventListener('resize', () => !ed.el.hidden && (ed.mode === 'design' ? renderBoard() : ed.mode === 'photos' && renderPhotoCanvas()));
   bindLayersPanel();
   bindProps();
   bindInfo(ed.r.form);
+  bindPhotos();
 }
 
 // 編集画面を開く。mode：'info'（作品の情報）| 'design'（カードのデザイン）。作品の写しを編集し、「完了」で戻す
@@ -443,6 +464,8 @@ function openEditor(orig, mode = 'info', isNew = false) {
   ed.bg = work.card.bg || '';
   ed.rd = work.card.rd || '16:9';
   ed.rm = work.card.rm || '4:5';
+  ed.grid = { d: clone(work.grid?.d ?? null), m: clone(work.grid?.m ?? null) };
+  ed.psel = null;
   ed.sel = [];
   ed.preview = false;
   ed.hist = [snapshot()];
@@ -460,11 +483,13 @@ function openEditor(orig, mode = 'info', isNew = false) {
 function setMode(mode) {
   ed.mode = mode;
   ed.el.classList.toggle('is-info', mode === 'info');
+  ed.el.classList.toggle('is-photos', mode === 'photos');
   for (const b of ed.r.modes.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
   if (mode === 'info') {
     ed.preview = false;
     renderInfoPreview();
   } else setVariant(ed.variant);
+  ed.r.variants.hidden = mode === 'info';
 }
 
 function closeEditor(save) {
@@ -480,6 +505,8 @@ function closeEditor(save) {
     ed.work.card.bg = ed.bg;
     ed.work.card.rd = ed.rd;
     ed.work.card.rm = ed.rm;
+    const srcs = new Set((ed.work.gallery ?? []).map((g) => g.src));
+    ed.work.grid = { d: cleanGrid(ed.grid.d, srcs), m: cleanGrid(ed.grid.m, srcs) };
     if (i >= 0) works[i] = ed.work;
     ctx.markDirty();
     ctx.status('作品を更新しました。右上の「Save」を押すとサイトに出ます', 'ok');
@@ -491,7 +518,7 @@ function closeEditor(save) {
 
 const editorChanged = () => ed.hist.length > 1 || JSON.stringify({ ...ed.work, card: { ...ed.work.card, d: ed.orig.card.d, m: ed.orig.card.m, bg: ed.orig.card.bg, rd: ed.orig.card.rd, rm: ed.orig.card.rm } }) !== ed.origJson;
 
-const snapshot = () => JSON.stringify({ layers: ed.layers, auto: ed.auto, bg: ed.bg, rd: ed.rd, rm: ed.rm });
+const snapshot = () => JSON.stringify({ layers: ed.layers, auto: ed.auto, bg: ed.bg, rd: ed.rd, rm: ed.rm, grid: ed.grid });
 function restore(json) {
   const s = JSON.parse(json);
   ed.layers = s.layers;
@@ -499,8 +526,10 @@ function restore(json) {
   ed.bg = s.bg;
   ed.rd = s.rd;
   ed.rm = s.rm;
+  ed.grid = s.grid;
   ed.sel = ed.sel.filter((id) => cur()?.some((l) => l.id === id));
-  renderAll();
+  if (ed.mode === 'photos') renderPhotos();
+  else renderAll();
 }
 // 変更を確定して履歴に積む（edited：今の配置を「デザインした」ものにする）
 function commit(edited = true) {
@@ -521,11 +550,13 @@ const workView = () => ({ ...ed.work, card: { ...ed.work.card, bg: ed.bg, rd: ed
 function setVariant(v) {
   ed.variant = v;
   ed.sel = [];
+  ed.psel = null;
   for (const b of ed.r.variants.querySelectorAll('[data-v]')) {
     b.setAttribute('aria-pressed', String(b.dataset.v === v));
-    b.querySelector('small').textContent = boardOf(workView(), b.dataset.v).note;
+    b.querySelector('small').textContent = ed.mode === 'photos' ? (ed.grid[b.dataset.v]?.items ? `${ed.grid[b.dataset.v].cols} 列` : '自動') : boardOf(workView(), b.dataset.v).note;
   }
-  renderAll();
+  if (ed.mode === 'photos') renderPhotos();
+  else renderAll();
 }
 
 function renderAll() {
@@ -622,18 +653,23 @@ function onBoardDown(e) {
     return;
   }
   const l = hit(e.clientX, e.clientY);
+  const multi = e.shiftKey || e.ctrlKey || e.metaKey; // Shift か Ctrl（Mac は ⌘）で複数選択
   if (!l) {
+    if (multi) return;
     ed.sel = [];
     renderOverlay();
     renderLayers();
     renderProps();
     return;
   }
-  if (e.shiftKey) ed.sel = ed.sel.includes(l.id) ? ed.sel.filter((id) => id !== l.id) : [...ed.sel, l.id];
-  else if (!ed.sel.includes(l.id)) ed.sel = [l.id];
+  const was = ed.sel.includes(l.id);
+  if (multi) ed.sel = was ? ed.sel.filter((id) => id !== l.id) : [...ed.sel, l.id];
+  else if (!was) ed.sel = [l.id];
   renderLayers();
   renderProps();
-  ed.drag = { kind: 'move', px: e.clientX, py: e.clientY, rect, starts: selected().map((s) => ({ l: s, x: s.x, y: s.y })), moved: false };
+  if (multi && was) return renderOverlay(); // 外したものは動かさない
+  // 選んであるものの 1 つを押したときは、まとめて動かせるように選択を残し、動かさずに離したらそれだけを選ぶ
+  ed.drag = { kind: 'move', px: e.clientX, py: e.clientY, rect, starts: selected().map((s) => ({ l: s, x: s.x, y: s.y })), moved: false, only: !multi && was && ed.sel.length > 1 ? l.id : null };
   renderOverlay();
 }
 
@@ -767,6 +803,11 @@ function onDragEnd() {
   if (!g) return;
   ed.drag = null;
   ed.guides = [];
+  if (!g.moved && g.only) {
+    ed.sel = [g.only];
+    renderLayers();
+    renderProps();
+  }
   renderOverlay();
   if (g.moved) {
     commit();
@@ -782,7 +823,15 @@ function updateDom(l) {
 }
 
 function onKey(e) {
-  if (ed.el?.hidden !== false || ed.mode !== 'design') return;
+  if (ed.el?.hidden !== false || ed.mode === 'info') return;
+  if (ed.mode === 'photos') {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === 'z' && !e.target.closest?.('input, textarea')) {
+      e.preventDefault();
+      return command(e.shiftKey ? 'redo' : 'undo');
+    }
+    return onPhotoKey(e);
+  }
   const typing = e.target.closest?.('input, textarea, select, [contenteditable]');
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === 'z') {
@@ -886,14 +935,15 @@ function command(cmd) {
   if (cmd === 'template') {
     const t = ed.r.template.value;
     if (!ed.auto[ed.variant] && layers && !confirm('いまの配置を、テンプレートの形に置き換えますか？（Ctrl+Z で戻せます）')) return;
-    ed.layers[ed.variant] = templateLayers(t, ed.work, ed.variant);
+    ed.layers[ed.variant] = templateLayers(t, workView(), ed.variant);
     ed.work.card.template = t;
     ed.sel = [];
     commit();
     return renderAll();
   }
   if (cmd === 'm-from-d' || cmd === 'm-from-template') {
-    ed.layers.m = cmd === 'm-from-d' ? clone(ed.layers.d).map((l) => ({ ...l, id: uid() })) : templateLayers(ed.r.template.value, ed.work, 'm');
+    // デスクトップ用を写すときは、スマホの縦横比に合わせて置き直す
+    ed.layers.m = cmd === 'm-from-d' ? refit(clone(ed.layers.d).map((l) => ({ ...l, id: uid() })), boardOf(workView(), 'd'), boardOf(workView(), 'm')) : templateLayers(ed.r.template.value, workView(), 'm');
     commit();
     return renderAll();
   }
@@ -1016,7 +1066,7 @@ function bindLayersPanel() {
       commit();
       return renderAll();
     }
-    if (e.shiftKey) ed.sel = ed.sel.includes(l.id) ? ed.sel.filter((id) => id !== l.id) : [...ed.sel, l.id];
+    if (e.shiftKey || e.ctrlKey || e.metaKey) ed.sel = ed.sel.includes(l.id) ? ed.sel.filter((id) => id !== l.id) : [...ed.sel, l.id];
     else ed.sel = [l.id];
     renderAll();
   });
@@ -1126,8 +1176,9 @@ function renderProps() {
   }
   if (!sel.length) {
     ed.r.propsHead.textContent = 'Card';
-    box.innerHTML = `${P.select(`このカードの縦横比（${ARTBOARDS[ed.variant].label}）`, 'card.ratio', RATIOS[ed.variant].map((r) => [r, r]))}
-      <p class="wke-muted">縦横比を変えると、レイヤーは比率のまま伸び縮みします（文字の大きさはカードの幅に合わせて決まります）。</p>
+    box.innerHTML = `${P.select(`このカードの縦横比（${ARTBOARDS[ed.variant].label}）`, 'card.ratio', [...RATIOS[ed.variant].map((r) => [r, r]), ['custom', '自由な値']])}
+      <div class="wke-p"><label>横 : 縦（自由な値。例 1.85 : 1、1200 : 500）</label><div class="wke-ratio"><input type="number" data-p="card.rw" data-kind="num" min="0.1" step="0.01" /><span>:</span><input type="number" data-p="card.rh" data-kind="num" min="0.1" step="0.01" /></div></div>
+      <p class="wke-muted">縦横比を変えると、レイヤーは見た目の大きさのまま置き直します（背景のように上から下まで覆うものは全体を覆ったまま。入りきらなければ全体を少し縮めます）。</p>
       ${P.color('カードの下地の色', 'card.bg')}
       <p class="wke-muted">${ed.auto[ed.variant] ? 'いまはテンプレートの形です。どこかを動かすと、この作品だけのデザインになります。' : 'この作品だけのデザインです。'}
       テキストの <code>{title}</code> などは作品の項目に置き換わります：<br />${Object.entries(BINDINGS).map(([k, v]) => `<code>${k}</code> ${v}`).join('<br />')}</p>`;
@@ -1202,7 +1253,14 @@ const arrangeTools = () =>
 // 項目の値を入れる
 function propValue(l, key) {
   if (key === 'card.bg') return ed.bg || '#05070d';
-  if (key === 'card.ratio') return ed.variant === 'm' ? ed.rm : ed.rd;
+  if (key === 'card.ratio') {
+    const r = ed.variant === 'm' ? ed.rm : ed.rd;
+    return RATIOS[ed.variant].includes(r) ? r : 'custom';
+  }
+  if (key === 'card.rw' || key === 'card.rh') {
+    const b = boardOf(workView(), ed.variant);
+    return key === 'card.rw' ? b.w : b.h;
+  }
   if (key === 'src') return /^(artwork|loop|gallery:\d+)$/.test(l.src ?? '') ? l.src : 'custom';
   if (key === 'srcUrl') return /^(artwork|loop|gallery:\d+)$/.test(l.src ?? '') ? '' : l.src;
   if (key === 'img') return !l.img ? '' : /^(artwork|gallery:\d+)$/.test(l.img) ? l.img : 'custom';
@@ -1219,6 +1277,7 @@ function fillProps() {
   const l = selected()[0] ?? {};
   const box = ed.r.props;
   for (const input of box.querySelectorAll('[data-p]')) {
+    if (input === document.activeElement && input.dataset.p.startsWith('card.r')) continue;
     const v = propValue(l, input.dataset.p);
     if (input.type === 'checkbox') input.checked = !!v;
     else if (input.type === 'color') input.value = /^#[0-9a-f]{6}$/i.test(v) ? v : '#000000';
@@ -1264,10 +1323,29 @@ function bindProps() {
     }
     if (key === 'card.bg') {
       ed.bg = v;
-    } else if (key === 'card.ratio') {
-      ed[ed.variant === 'm' ? 'rm' : 'rd'] = v;
-      setVariant(ed.variant);
-      if (final) commit(false);
+    } else if (key === 'card.ratio' || key === 'card.rw' || key === 'card.rh') {
+      // 自由な値は、入力を終えたとき（change）に当てる
+      if (key === 'card.ratio' && v === 'custom') return;
+      if (key !== 'card.ratio' && !final) return;
+      const rw = Number(box.querySelector('[data-p="card.rw"]').value);
+      const rh = Number(box.querySelector('[data-p="card.rh"]').value);
+      const r = key === 'card.ratio' ? parseRatio(v) : parseRatio(`${Math.round(rw * 1000) / 1000}:${Math.round(rh * 1000) / 1000}`);
+      if (!r) {
+        ctx.status('縦横比は、横÷縦が 0.2〜5 の間にしてください', 'error');
+        input.value = propValue({}, key);
+        return fillProps();
+      }
+      // レイヤーは本当の大きさのまま置き直す（テンプレートのままなら、新しい縦横比で組み直す）
+      const before = boardOf(workView(), ed.variant);
+      ed[ed.variant === 'm' ? 'rm' : 'rd'] = r.text;
+      if (ed.auto[ed.variant] && ed.layers[ed.variant]) ed.layers[ed.variant] = templateLayers(ed.work.card.template || defaultTemplate(ed.work), workView(), ed.variant);
+      else if (ed.layers[ed.variant]) ed.layers[ed.variant] = refit(ed.layers[ed.variant], before, boardOf(workView(), ed.variant));
+      if (ed.variant === 'd' && ed.auto.m && ed.auto.d && ed.layers.m) ed.layers.m = templateLayers(ed.work.card.template || defaultTemplate(ed.work), workView(), 'm');
+      // 欄は作り直さない（横を入れて縦へ移ったとき、入力が途切れないように）
+      for (const b of ed.r.variants.querySelectorAll('[data-v]')) b.querySelector('small').textContent = boardOf(workView(), b.dataset.v).note;
+      renderBoard();
+      fillProps();
+      commit(false);
       return;
     } else {
       const l = selected()[0];
@@ -1355,6 +1433,341 @@ async function pickButtonImage(l, select) {
   if (select) select.value = propValue(l, 'img');
 }
 
+// ---------- 写真の配置（マス目の上で、どのマスをどの写真で埋めるかを決める） ----------
+//   左の一覧で写真を選び、マス目をドラッグして埋めるマスを決める（選んだ写真がそのマスに入る）
+//   置いた写真はドラッグで動かし、右下のつまみで何マスぶんかを変える。Delete で外す（外した写真は空いたマスに自動で入る）
+
+const photosOf = () => (ed.work.gallery ?? []).filter((g) => g.src);
+const gridOf = () => ed.grid[ed.variant];
+const placedOf = (src) => gridOf()?.items.find((it) => it.src === src);
+
+function renderPhotos() {
+  for (const b of ed.r.variants.querySelectorAll('[data-v]')) b.querySelector('small').textContent = ed.grid[b.dataset.v]?.items ? `${ed.grid[b.dataset.v].cols} 列` : '自動';
+  renderPhotoList();
+  renderPhotoCanvas();
+  renderPhotoProps();
+}
+
+function renderPhotoList() {
+  const L = gridOf();
+  const list = photosOf();
+  ed.r.pList.innerHTML = list.length
+    ? list
+        .map((g, i) => {
+          const on = L?.items && placedOf(g.src);
+          return `<div class="wkp-row${ed.psel === g.src ? ' is-sel' : ''}" data-src="${esc(g.src)}">
+            <span class="wkp-thumb" style="background-image:url('${esc(g.src).replace(/'/g, '%27')}')"></span>
+            <span class="wkp-nm">${esc(g.alt || `写真 ${i + 1}`)}</span>
+            <span class="wkp-state${on ? ' is-on' : ''}">${on ? `${on.w}×${on.h}` : '自動'}</span>
+          </div>`;
+        })
+        .join('')
+    : '<p class="wke-muted">写真がまだありません。「① 作品の情報」で写真を追加してください。</p>';
+}
+
+// マス目の大きさ（px）。PC はステージの幅、スマホは 390px の幅で見せる
+function photoMetrics(L) {
+  const st = ed.r.pStage.getBoundingClientRect();
+  const W = ed.variant === 'm' ? Math.min(390, st.width - 48) : Math.min(960, st.width - 48);
+  const gap = L.gap;
+  const cell = (W - gap * (L.cols - 1)) / L.cols;
+  return { W, gap, cell, step: cell + gap };
+}
+
+function renderPhotoCanvas() {
+  const canvas = ed.r.pCanvas;
+  const list = photosOf();
+  const L = gridOf();
+  ed.r.pEmpty.hidden = !!L?.items || !list.length;
+  if (!list.length) {
+    canvas.innerHTML = '';
+    return;
+  }
+  // 自動の並びのときは、その並びを薄く見せる
+  const show = L?.items ? L : autoGrid(workView(), ed.variant);
+  const m = photoMetrics(show);
+  const bySrc = new Map(list.map((g) => [g.src, g]));
+  const placed = show.items.filter((it) => bySrc.has(it.src));
+  // 配置していない写真は、空いたマスに自動で入る（サイトと同じ）
+  const rest = packGrid(
+    list.filter((g) => !placed.some((it) => it.src === g.src)).map((g) => ({ src: g.src, w: 1, h: 1 })),
+    show.cols,
+    placed,
+  );
+  const rows = Math.max(3, ...[...placed, ...rest].map((it) => it.r + it.h - 1)) + 2;
+  // 重なり
+  const count = new Map();
+  for (const it of placed) for (let y = it.r; y < it.r + it.h; y++) for (let x = it.c; x < it.c + it.w; x++) count.set(`${x},${y}`, (count.get(`${x},${y}`) ?? 0) + 1);
+  const overlap = (it) => {
+    for (let y = it.r; y < it.r + it.h; y++) for (let x = it.c; x < it.c + it.w; x++) if (count.get(`${x},${y}`) > 1) return true;
+    return false;
+  };
+  const box = (it) => `left:${(it.c - 1) * m.step}px;top:${(it.r - 1) * m.step}px;width:${it.w * m.step - m.gap}px;height:${it.h * m.step - m.gap}px`;
+  let html = '';
+  for (let r = 1; r <= rows; r++) for (let c = 1; c <= show.cols; c++) html += `<i class="wkp-cell" data-c="${c}" data-r="${r}" style="${box({ c, r, w: 1, h: 1 })}"></i>`;
+  html += placed
+    .map(
+      (it) => `<div class="wkp-tile${ed.psel === it.src ? ' is-sel' : ''}${overlap(it) ? ' is-overlap' : ''}" data-src="${esc(it.src)}" style="${box(it)}">
+        <img src="${esc(it.src)}" alt="" draggable="false" style="object-position:${it.px ?? 50}% ${it.py ?? 50}%" />
+        <span class="wkp-size">${it.w}×${it.h}</span><i class="wkp-h" data-h="1"></i>
+      </div>`,
+    )
+    .join('');
+  html += rest.map((it) => `<div class="wkp-tile is-auto" data-src="${esc(it.src)}" data-auto="1" style="${box(it)}"><img src="${esc(it.src)}" alt="" draggable="false" /><span class="wkp-size">自動</span></div>`).join('');
+  if (ed.pdrag?.kind === 'paint') html += `<div class="wkp-paint" style="${box(paintRect())}"></div>`;
+  canvas.innerHTML = html;
+  canvas.classList.toggle('is-auto', !L?.items);
+  Object.assign(canvas.style, { width: `${m.W}px`, height: `${rows * m.step - m.gap}px` });
+}
+
+function renderPhotoProps() {
+  const box = ed.r.pProps;
+  const L = gridOf();
+  const word = ed.variant === 'm' ? 'スマホ' : 'PC';
+  if (!L?.items) {
+    ed.r.pHead.textContent = `${word} / 自動`;
+    box.innerHTML = `<p class="wke-muted">いまは自動の並びです（写真の縦横比から大きさを決めて、すき間なく詰めます）。</p>
+      <div class="wke-actions is-col">
+        <button type="button" class="primary" data-pcmd="from-auto">この並びから自由に配置する</button>
+        <button type="button" data-pcmd="blank">空のマス目から始める</button>
+        ${ed.variant === 'm' && ed.grid.d?.items ? '<button type="button" data-pcmd="from-d">PC の配置をスマホの列数に詰めて写す</button>' : ''}
+      </div>`;
+    return;
+  }
+  const it = ed.psel && placedOf(ed.psel);
+  if (it) {
+    ed.r.pHead.textContent = '写真';
+    box.innerHTML = `<div class="wke-two">${P.num('横（マス）', 'p.w', { step: 1, min: 1, max: L.cols })}${P.num('縦（マス）', 'p.h', { step: 1, min: 1, max: 24 })}</div>
+      <div class="wke-two">${P.num('左から（列）', 'p.c', { step: 1, min: 1, max: L.cols })}${P.num('上から（行）', 'p.r', { step: 1, min: 1 })}</div>
+      ${P.range('切り取る位置（横）', 'p.px', 0, 100, 1, '%')}${P.range('切り取る位置（縦）', 'p.py', 0, 100, 1, '%')}
+      <div class="wke-actions"><button type="button" class="danger" data-pcmd="remove">マス目から外す（自動に戻す）</button></div>
+      <p class="wke-muted">マス目をドラッグすると、この写真で埋めるマスを選び直せます。</p>`;
+  } else {
+    ed.r.pHead.textContent = `${word} / マス目`;
+    box.innerHTML = `${P.num('列の数', 'p.cols', { step: 1, min: 1, max: 12 })}${P.range('すき間', 'p.gap', 0, 24, 1, 'px')}
+      <p class="wke-muted">左の一覧で写真を選んでから、マス目をドラッグすると、そのマスをその写真で埋めます。<br />置いた写真はドラッグで動かし、右下のつまみで大きさを変えます（Delete で外す）。<br />マス目から外した写真と、まだ置いていない写真は、空いたマスに自動で入ります。赤い枠は重なっている写真です。</p>
+      <div class="wke-actions is-col">
+        <button type="button" data-pcmd="from-auto">自動の並びから作り直す</button>
+        ${ed.variant === 'm' && ed.grid.d?.items ? '<button type="button" data-pcmd="from-d">PC の配置をスマホの列数に詰めて写す</button>' : ''}
+        <button type="button" class="danger" data-pcmd="auto">自動の並びに戻す（この配置を消す）</button>
+      </div>`;
+  }
+  fillPhotoProps();
+}
+
+function fillPhotoProps() {
+  const L = gridOf();
+  const it = ed.psel && placedOf(ed.psel);
+  for (const input of ed.r.pProps.querySelectorAll('[data-p]')) {
+    const k = input.dataset.p.slice(2);
+    input.value = k === 'cols' || k === 'gap' ? L[k] : (it?.[k] ?? 50);
+  }
+  for (const out of ed.r.pProps.querySelectorAll('[data-out]')) {
+    const k = out.dataset.out.slice(2);
+    out.textContent = ` ${k === 'gap' ? L.gap : (it?.[k] ?? 50)}`;
+  }
+}
+
+// ドラッグで塗った範囲（マス）
+function paintRect() {
+  const g = ed.pdrag;
+  const c = Math.min(g.c0, g.c1);
+  const r = Math.min(g.r0, g.r1);
+  return { c, r, w: Math.abs(g.c1 - g.c0) + 1, h: Math.abs(g.r1 - g.r0) + 1 };
+}
+
+function cellAt(e) {
+  const L = gridOf() ?? autoGrid(workView(), ed.variant);
+  const m = photoMetrics(L);
+  const rect = ed.r.pCanvas.getBoundingClientRect();
+  return {
+    c: Math.min(L.cols, Math.max(1, Math.floor((e.clientX - rect.left) / m.step) + 1)),
+    r: Math.max(1, Math.floor((e.clientY - rect.top) / m.step) + 1),
+    step: m.step,
+  };
+}
+
+// 自由な配置にする（まだ自動なら、いまの自動の並びから始める）
+function ensureGrid() {
+  if (!gridOf()?.items) ed.grid[ed.variant] = autoGrid(workView(), ed.variant);
+  return gridOf();
+}
+
+function placePhoto(src, rect) {
+  const L = ensureGrid();
+  const it = placedOf(src);
+  const w = Math.min(L.cols, rect.w);
+  const next = { c: Math.min(L.cols - w + 1, rect.c), r: rect.r, w, h: rect.h };
+  if (it) Object.assign(it, next);
+  else L.items.push({ src, px: 50, py: 50, ...next });
+}
+
+function photoCommand(cmd) {
+  if (cmd === 'from-auto') {
+    if (gridOf()?.items && !confirm('いまの配置を、自動の並びで置き換えますか？（Ctrl+Z で戻せます）')) return;
+    ed.grid[ed.variant] = autoGrid(workView(), ed.variant);
+  }
+  if (cmd === 'blank') ed.grid[ed.variant] = { cols: GRID_COLS[ed.variant], gap: 6, items: [] };
+  if (cmd === 'from-d') {
+    const d = ed.grid.d;
+    const cols = GRID_COLS.m;
+    const order = [...d.items].sort((a, b) => a.r - b.r || a.c - b.c);
+    ed.grid.m = { cols, gap: d.gap, items: packGrid(order.map((it) => ({ ...it, w: Math.min(cols, it.w) })), cols) };
+  }
+  if (cmd === 'auto') {
+    if (!confirm(`${ed.variant === 'm' ? 'スマホ' : 'PC'}の配置を消して、自動の並びに戻しますか？`)) return;
+    ed.grid[ed.variant] = null;
+    ed.psel = null;
+  }
+  if (cmd === 'remove' && ed.psel) {
+    const L = gridOf();
+    L.items = L.items.filter((it) => it.src !== ed.psel);
+  }
+  commit(false);
+  renderPhotos();
+}
+
+function bindPhotos() {
+  ed.r.pList.addEventListener('click', (e) => {
+    const row = e.target.closest('[data-src]');
+    if (!row) return;
+    ed.psel = ed.psel === row.dataset.src ? null : row.dataset.src;
+    renderPhotos();
+  });
+  ed.r.pProps.addEventListener('click', (e) => {
+    const cmd = e.target.closest('[data-pcmd]')?.dataset.pcmd;
+    if (cmd) photoCommand(cmd);
+  });
+  const onInput = (e, final) => {
+    const input = e.target.closest('[data-p]');
+    if (!input) return;
+    const k = input.dataset.p.slice(2);
+    const v = Number(input.value);
+    if (!Number.isFinite(v)) return;
+    const L = gridOf();
+    if (k === 'cols') {
+      L.cols = Math.min(12, Math.max(1, Math.round(v)));
+      for (const it of L.items) {
+        it.w = Math.min(it.w, L.cols);
+        it.c = Math.min(it.c, L.cols - it.w + 1);
+      }
+    } else if (k === 'gap') L.gap = Math.min(24, Math.max(0, v));
+    else {
+      const it = placedOf(ed.psel);
+      if (!it) return;
+      if (k === 'px' || k === 'py') it[k] = v;
+      else if (final) {
+        it[k] = Math.max(1, Math.round(v));
+        it.w = Math.min(it.w, L.cols);
+        it.c = Math.min(it.c, L.cols - it.w + 1);
+      } else return;
+    }
+    const out = ed.r.pProps.querySelector(`[data-out="p.${k}"]`);
+    if (out) out.textContent = ` ${v}`;
+    renderPhotoCanvas();
+    renderPhotoList();
+    if (final) {
+      commit(false);
+      fillPhotoProps();
+    }
+  };
+  ed.r.pProps.addEventListener('input', (e) => onInput(e, false));
+  ed.r.pProps.addEventListener('change', (e) => onInput(e, true));
+
+  ed.r.pCanvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const at = cellAt(e);
+    const tile = e.target.closest('.wkp-tile');
+    // 自動で入っている写真を押したら、その位置のまま置いて選ぶ
+    if (tile?.dataset.auto) {
+      const ghostRect = tile.getBoundingClientRect();
+      const cv = ed.r.pCanvas.getBoundingClientRect();
+      ensureGrid();
+      placePhoto(tile.dataset.src, { c: Math.round((ghostRect.left - cv.left) / at.step) + 1, r: Math.round((ghostRect.top - cv.top) / at.step) + 1, w: 1, h: 1 });
+      ed.psel = tile.dataset.src;
+      commit(false);
+      return renderPhotos();
+    }
+    if (tile && gridOf()?.items) {
+      const it = placedOf(tile.dataset.src);
+      ed.psel = it.src;
+      ed.pdrag = { kind: e.target.closest('.wkp-h') ? 'resize' : 'move', it, x: e.clientX, y: e.clientY, step: at.step, s: { ...it }, moved: false };
+      renderPhotoList();
+      renderPhotoProps();
+      ed.r.pCanvas.querySelector(`.wkp-tile[data-src="${CSS.escape(it.src)}"]`)?.classList.add('is-sel');
+      for (const t of ed.r.pCanvas.querySelectorAll('.wkp-tile.is-sel')) if (t.dataset.src !== it.src) t.classList.remove('is-sel');
+      return;
+    }
+    // 空いたマス：選んでいる写真で埋める範囲を塗る
+    if (!ed.psel) {
+      ed.psel = null;
+      renderPhotos();
+      return ctx.status('左の一覧で写真を選んでから、マス目をドラッグしてください');
+    }
+    ed.pdrag = { kind: 'paint', c0: at.c, r0: at.r, c1: at.c, r1: at.r };
+    renderPhotoCanvas();
+  });
+  addEventListener('pointermove', (e) => {
+    const g = ed.pdrag;
+    if (!g) return;
+    const L = gridOf();
+    if (g.kind === 'paint') {
+      const at = cellAt(e);
+      if (at.c === g.c1 && at.r === g.r1) return;
+      g.c1 = at.c;
+      g.r1 = at.r;
+      return renderPhotoCanvas();
+    }
+    const dc = Math.round((e.clientX - g.x) / g.step);
+    const dr = Math.round((e.clientY - g.y) / g.step);
+    const { it, s } = g;
+    if (g.kind === 'move') {
+      it.c = Math.min(L.cols - it.w + 1, Math.max(1, s.c + dc));
+      it.r = Math.max(1, s.r + dr);
+    } else {
+      it.w = Math.min(L.cols - it.c + 1, Math.max(1, s.w + dc));
+      it.h = Math.max(1, s.h + dr);
+    }
+    if (it.c !== s.c || it.r !== s.r || it.w !== s.w || it.h !== s.h) g.moved = true;
+    renderPhotoCanvas();
+  });
+  addEventListener('pointerup', () => {
+    const g = ed.pdrag;
+    if (!g) return;
+    const rect = g.kind === 'paint' ? paintRect() : null;
+    ed.pdrag = null;
+    if (rect) placePhoto(ed.psel, rect);
+    if (g.kind === 'paint' || g.moved) commit(false);
+    renderPhotos();
+  });
+}
+
+// 写真の配置での、キーボード（矢印で 1 マス動かす・Delete で外す）
+function onPhotoKey(e) {
+  if (e.target.closest?.('input, textarea, select')) return;
+  const it = ed.psel && placedOf(ed.psel);
+  if (!it) return;
+  const L = gridOf();
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    e.preventDefault();
+    return photoCommand('remove');
+  }
+  const mv = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (!mv) return;
+  e.preventDefault();
+  it.c = Math.min(L.cols - it.w + 1, Math.max(1, it.c + mv[0]));
+  it.r = Math.max(1, it.r + mv[1]);
+  commit(false);
+  renderPhotos();
+}
+
+// 保存する形：一覧に無くなった写真の配置は捨てる
+function cleanGrid(L, srcs) {
+  if (!L?.items) return null;
+  return { cols: L.cols, gap: L.gap, items: L.items.filter((it) => srcs.has(it.src)) };
+}
+
 // ---------- はじめに ----------
 
 export function initWorks(options) {
@@ -1381,6 +1794,35 @@ const ADMIN_CSS = `
 @media (max-width: 900px) { .wk-head { flex-wrap: wrap; } .wk-row-tools { width: 100%; } }
 .wke-info { grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 420px); min-height: 0; }
 .wke:not(.is-info) .wke-info { display: none; }
+.wke:not(.is-photos) .wke-photos { display: none; }
+.wke.is-photos .wke-layers, .wke.is-photos .wke-stage, .wke.is-photos > .wke-props, .wke.is-photos [data-design] { display: none !important; }
+.wke-photos { grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: 220px 1fr 300px; min-height: 0; }
+@media (max-width: 1100px) { .wke-photos { grid-template-columns: 180px 1fr 260px; } }
+.wke-photos .wke-props { border-left: 1px solid var(--border); }
+.wkp-stage { position: relative; overflow: auto; padding: 24px; display: grid; justify-items: center; align-content: start;
+  background: radial-gradient(circle at 50% 40%, #0d1a20, #030607 70%); }
+.wkp-canvas { position: relative; touch-action: none; user-select: none; }
+.wkp-canvas.is-auto { opacity: .55; }
+.wkp-cell { position: absolute; border: 1px dashed rgba(115,228,236,.22); background: rgba(115,228,236,.03); }
+.wkp-tile { position: absolute; overflow: hidden; cursor: grab; outline: 1px solid rgba(255,255,255,.15); background: #000; }
+.wkp-tile img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.wkp-tile.is-sel { outline: 2px solid #4aa3ff; z-index: 2; }
+.wkp-tile.is-overlap { outline: 2px solid #ff3d7f; }
+.wkp-tile.is-auto { opacity: .45; cursor: pointer; outline: 1px dashed rgba(255,255,255,.4); }
+.wkp-tile.is-auto:hover { opacity: .8; }
+.wkp-size { position: absolute; left: 4px; top: 4px; padding: 0 5px; background: rgba(0,0,0,.7); color: #fff; font: 10px/1.6 var(--font-mono); }
+.wkp-h { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; background: #4aa3ff; cursor: nwse-resize; }
+.wkp-tile:not(.is-sel) .wkp-h { display: none; }
+.wkp-paint { position: absolute; background: rgba(74,163,255,.35); outline: 2px solid #4aa3ff; pointer-events: none; z-index: 3; }
+.wkp-note { margin: 14px 0 0; color: var(--text-muted); font-size: 12px; text-align: center; }
+.wkp-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-bottom: 1px solid rgba(41,65,74,.5); cursor: pointer; font-size: 12px; }
+.wkp-row:hover { background: rgba(115,228,236,.06); }
+.wkp-row.is-sel { background: rgba(63,120,255,.22); }
+.wkp-thumb { flex: none; width: 40px; height: 30px; background: center / cover no-repeat; border: 1px solid var(--border-strong); }
+.wkp-nm { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wkp-state { font-family: var(--font-mono); font-size: 10px; color: var(--text-faint); }
+.wkp-state.is-on { color: var(--accent); }
+.wke-actions.is-col { flex-direction: column; }
 .wke.is-info .wke-layers, .wke.is-info .wke-stage, .wke.is-info .wke-props, .wke.is-info [data-design] { display: none !important; }
 .wki-form { overflow: auto; padding: 4px 28px 60px; }
 .wki-side { overflow: auto; padding: 4px 18px 30px; border-left: 1px solid var(--border); background: var(--bg-panel); display: grid; align-content: start; gap: 10px; }
@@ -1481,6 +1923,8 @@ body.wke-open { overflow: hidden; }
 .wke-num span { color: var(--text-muted); font-size: 11px; }
 .wke-color { display: flex; gap: 6px; }
 .wke-color input[type='color'] { flex: none; width: 38px; padding: 2px; height: 31px; }
+.wke-ratio { display: flex; align-items: center; gap: 6px; }
+.wke-ratio span { color: var(--text-muted); }
 .wke-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .wke-row-in { display: flex; gap: 6px; }
 .wke-sub { margin: 18px 0 2px; padding-top: 10px; border-top: 1px solid var(--border); font-family: var(--font-mono); font-size: 10px; letter-spacing: .16em; color: var(--text-muted); text-transform: uppercase; }

@@ -580,7 +580,7 @@ body:not(.is-holo) .holo-beam {
 /* カードの幅（管理画面の「一覧での幅」）。6 列の格子に、1 列ぶん・半分・3 分の 1 で並べる。
    ホログラムが狭いときは、半分のものも 1 列ぶんに、3 分の 1 のものは半分にする */
 .works-wrap {
-  container-type: inline-size;
+  container: works / inline-size;
 }
 .works {
   display: grid;
@@ -604,10 +604,18 @@ body:not(.is-holo) .holo-beam {
     grid-column: span 3;
   }
 }
-@container (max-width: 560px) {
+/* スマホの幅では、管理画面の「一覧での幅（スマホ）」で並べる（ふつうは 1 つずつ） */
+@container works (max-width: 560px) {
   .work.is-half,
-  .work.is-third {
+  .work.is-third,
+  .work.is-m-full {
     grid-column: span 6;
+  }
+  .work.is-m-half {
+    grid-column: span 3;
+  }
+  .work.is-m-third {
+    grid-column: span 2;
   }
 }
 .work .wk-card {

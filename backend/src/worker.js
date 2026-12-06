@@ -17,6 +17,7 @@ const IMAGE_TYPES = { 'image/webp': 'webp', 'image/jpeg': 'jpg', 'image/png': 'p
 const MEDIA_TYPES = { 'video/mp4': 'mp4', 'video/webm': 'webm' };
 const MAX_MEDIA = 16_000_000; // 5〜10 秒・720p なら数 MB
 const CHUNK = 1_800_000;
+const FIRST_BYTES = 512 * 1024; // 続きを頼まれたときに 1 回で返す量の上限（再生を早く始めるため）
 
 export default {
   async fetch(request, env) {
@@ -89,7 +90,9 @@ async function media(request, env, key) {
   if (range && (range[1] || range[2])) {
     if (range[1]) {
       start = Number(range[1]);
-      end = range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+      // 「ここから最後まで」の頼み方には、最初の 512KB（D1 の 1 切れの中まで）だけ返す。
+      // 全部を D1 から読んでから返すと、再生が始まるまで待たされるため（ブラウザは続きを自分で頼む）
+      end = range[2] ? Math.min(Number(range[2]), size - 1) : Math.min(size - 1, start + FIRST_BYTES - 1, (Math.floor(start / CHUNK) + 1) * CHUNK - 1);
     } else {
       start = Math.max(0, size - Number(range[2]));
     }
@@ -363,10 +366,37 @@ export function cleanDoc(doc) {
 const LAYER_TYPES = ['media', 'text', 'button', 'shape'];
 const FONT_KEYS = ['sans', 'serif', 'mincho', 'display', 'marker', 'hand', 'dot', 'mono'];
 const BLENDS = ['normal', 'multiply', 'screen', 'overlay', 'soft-light', 'lighten', 'color-dodge', 'difference', 'luminosity'];
+function ratio(v) {
+  const r = String(v ?? '').trim().match(/^(\d{1,4}(?:\.\d{1,3})?)\s*:\s*(\d{1,4}(?:\.\d{1,3})?)$/);
+  if (!r) return '';
+  const w = Number(r[1]);
+  const h = Number(r[2]);
+  return w > 0 && h > 0 && w / h >= 0.2 && w / h <= 5 ? `${w}:${h}` : '';
+}
 function cleanWork(w, s) {
   const n = (v, min, max, d = 0) => {
     const x = Number(v);
     return Number.isFinite(x) ? Math.min(max, Math.max(min, Math.round(x * 1000) / 1000)) : d;
+  };
+  const grid = (g) => {
+    if (!g || !Array.isArray(g.items)) return null;
+    const cols = Math.round(n(g.cols, 1, 12, 6));
+    return {
+      cols,
+      gap: n(g.gap, 0, 40, 6),
+      items: g.items.slice(0, 80).map((it) => {
+        const w = Math.round(n(it?.w, 1, cols, 1));
+        return {
+          src: url(it?.src),
+          c: Math.round(n(it?.c, 1, cols - w + 1, 1)),
+          r: Math.round(n(it?.r, 1, 400, 1)),
+          w,
+          h: Math.round(n(it?.h, 1, 24, 1)),
+          px: n(it?.px, 0, 100, 50),
+          py: n(it?.py, 0, 100, 50),
+        };
+      }).filter((it) => it.src),
+    };
   };
   const color = (v) => (/^#[0-9a-f]{6}$/i.test(String(v ?? '')) ? String(v).toLowerCase() : '');
   // src・href は決まった言葉（artwork・link:0 など）か URL
@@ -465,12 +495,16 @@ function cleanWork(w, s) {
       size: ['auto', 'one', 'wide', 'tall', 'large'].includes(g?.size) ? g.size : 'auto',
     })),
     shuffle: w?.shuffle !== false,
+    // 写真の自由な配置（PC・スマホ。null なら自動の並び。admin/works-render.js の galleryHtml）
+    grid: { d: grid(w?.grid?.d), m: grid(w?.grid?.m) },
     card: {
-      template: ['cinema', 'jacket', 'poster', 'gallery'].includes(card.template) ? card.template : '',
+      template: ['text', 'cinema', 'jacket', 'poster', 'gallery'].includes(card.template) ? card.template : '',
       // 一覧の中での幅と、デスクトップ・スマホそれぞれの縦横比（admin/works-render.js の SIZES・RATIOS）
       size: ['full', 'half', 'third'].includes(card.size) ? card.size : 'full',
-      rd: ['16:9', '21:9', '2:1', '3:2', '4:3', '1:1'].includes(card.rd) ? card.rd : '16:9',
-      rm: ['4:5', '1:1', '3:4', '2:3', '9:16'].includes(card.rm) ? card.rm : '4:5',
+      sizeM: ['full', 'half', 'third'].includes(card.sizeM) ? card.sizeM : 'full',
+      // 縦横比は自由な値（admin/works-render.js の parseRatio と同じ決まり）
+      rd: ratio(card.rd) || '16:9',
+      rm: ratio(card.rm) || '4:5',
       bg: color(card.bg),
       d: layers(card.d),
       m: layers(card.m),

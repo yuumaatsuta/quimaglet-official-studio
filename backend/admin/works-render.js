@@ -24,17 +24,29 @@ export const NARROW = 560;
 
 // カードの大きさ。ratio は作品ごとに選べる縦横比（card.rd・card.rm）、size は一覧の中での幅（card.size）
 export const RATIOS = {
-  d: ['16:9', '21:9', '2:1', '3:2', '4:3', '1:1'],
+  d: ['16:9', '21:9', '2:1', '3:2', '4:3', '1:1', '4:5', '3:4', '2:3'], // 縦長は、横に 2 つ・3 つ並べるとき向け
   m: ['4:5', '1:1', '3:4', '2:3', '9:16'],
 };
 export const SIZES = { full: '1 列ぶん（大きく）', half: '半分（2 つ並べる）', third: '3 分の 1（3 つ並べる）' };
+// スマホでの幅（PC とは別に決める。ふつうは 1 つずつ）
+export const SIZES_M = { full: '1 つずつ（大きく）', half: '半分（2 つ並べる）', third: '3 分の 1（3 つ並べる）' };
+
+// 縦横比「横:縦」（16:9・1.85:1 など自由な値）。横÷縦が 0.2〜5 の間だけ受ける
+export function parseRatio(str) {
+  const r = String(str ?? '').trim().match(/^(\d{1,4}(?:\.\d{1,3})?)\s*:\s*(\d{1,4}(?:\.\d{1,3})?)$/);
+  if (!r) return null;
+  const w = Number(r[1]);
+  const h = Number(r[2]);
+  if (!(w > 0 && h > 0) || w / h < 0.2 || w / h > 5) return null;
+  return { w, h, text: `${w}:${h}` };
+}
 
 // その作品の、その配置の作業面（縦横比）
 export function boardOf(work, variant) {
   const base = ARTBOARDS[variant] ?? ARTBOARDS.d;
-  const r = String((variant === 'm' ? work?.card?.rm : work?.card?.rd) ?? '').match(/^(\d{1,2}):(\d{1,2})$/);
-  if (!r || !RATIOS[variant === 'm' ? 'm' : 'd'].includes(r[0])) return base;
-  return { ...base, w: Number(r[1]), h: Number(r[2]), note: r[0] };
+  const r = parseRatio(variant === 'm' ? work?.card?.rm : work?.card?.rd);
+  if (!r) return base;
+  return { ...base, w: r.w, h: r.h, note: r.text };
 }
 
 // 文字の書体。g があるものは Google Fonts から、使うときだけ読む
@@ -193,7 +205,53 @@ export function imageTemplate(work) {
   return work.artwork ? 'jacket' : 'poster'; // 画像がまだ無ければ、文字を大きく
 }
 
+// 作業面の縦横比を変えるとき、レイヤーを本当の大きさのまま置き直す（Figma で枠の大きさを変えたときと同じ）。
+// 位置と大きさは作業面の %、文字の大きさはカードの幅で決まるので、% のまま伸ばすと文字が箱からはみ出して切れる。
+//   ・上から下まで覆うもの（背景・暗幕）は、そのまま全体を覆う
+//   ・それ以外は、カードの中央を基準に高さの % を付け替える。入りきらなければ、まとめて少し縮める
+export function refit(layers, from, to) {
+  if (!layers) return layers;
+  const k = (from.h / from.w) / (to.h / to.w); // 高さの % が何倍になるか
+  if (!Number.isFinite(k) || Math.abs(k - 1) < 1e-3) return layers;
+  const full = (l) => l.y <= 0.5 && l.y + l.h >= 99.5;
+  const rest = layers.filter((l) => !full(l) && !l.hidden);
+  const y0 = Math.min(...rest.map((l) => l.y));
+  const y1 = Math.max(...rest.map((l) => l.y + l.h));
+  // 縮める割合（入りきるとき 1）
+  const span = (y1 - y0) * k;
+  const f = rest.length && span > 94 ? 94 / span : 1;
+  const kk = k * f;
+  // 中央を基準にしたあと、はみ出したら内側へ寄せる
+  let shift = 0;
+  if (rest.length) {
+    const n0 = 50 + (y0 - 50) * kk;
+    const n1 = 50 + (y1 - 50) * kk;
+    if (n0 < 3) shift = 3 - n0;
+    else if (n1 > 97) shift = 97 - n1;
+  }
+  const r = (v) => Math.round(v * 100) / 100;
+  return layers.map((l) => {
+    if (full(l)) return { ...l };
+    const out = { ...l, y: r(50 + (l.y - 50) * kk + shift), h: r(l.h * kk) };
+    if (f < 1) {
+      const c = l.x + l.w / 2;
+      out.w = r(l.w * f);
+      out.x = r(Math.abs(c - 50) < 2 ? 50 - out.w / 2 : c < 50 ? l.x : l.x + l.w - out.w);
+      if (l.size) out.size = r(l.size * f);
+    }
+    return out;
+  });
+}
+
+// テンプレートの形。下の baseTemplate は横長の 16:9 と縦長の 4:5 の 2 つで組んであり、作品の縦横比に近い方から置き直す
+// （PC でも、横に 2 つ並べる縦長のカードなら縦長の組み方を使う）
 export function templateLayers(name, work, variant) {
+  const board = boardOf(work, variant);
+  const tall = board.h >= board.w * 0.95;
+  return refit(baseTemplate(name, work, tall ? 'm' : 'd'), ARTBOARDS[tall ? 'm' : 'd'], board);
+}
+
+function baseTemplate(name, work, variant) {
   const d = variant !== 'm';
   const vw = 1; // ボタン幅の見積もりはカード幅の % のまま
   const bgSrc = name === 'gallery' ? (work.gallery?.length ? 'gallery:0' : 'artwork') : name === 'cinema' ? 'loop' : 'artwork';
@@ -206,12 +264,14 @@ export function templateLayers(name, work, variant) {
 
   if (name === 'text') {
     const credits = String(work.credits ?? '').trim();
+    // 紹介文が無ければ、見出しのまとまりを下（ボタンの上）へ寄せて、間が空きすぎないようにする
+    const dy = work.summary ? 0 : d ? 24 : work.titleEn ? 38 : 46;
     const layers = [
       L('shape', { name: '下地', fill: '#060a12', fill2: '#0e1824', a1: 1, a2: 1, angle: 135 }),
-      L('shape', { name: '線', x: d ? 6 : 8, y: d ? 15 : 8, w: d ? 3.5 : 8, h: d ? 0.5 : 0.4, fill: '#9fd4ff', fill2: '', a1: 1 }),
-      L('text', { name: '種別・日付', x: d ? 6 : 8, y: d ? 18 : 10, w: d ? 60 : 84, h: d ? 6 : 5, text: '{category}  ·  {date}', font: 'mono', size: d ? 1.25 : 2.8, color: '#9fd4ff', ls: 0.18, upper: true, valign: 'middle' }),
-      L('text', { name: 'タイトル', x: d ? 6 : 8, y: d ? 25 : 16, w: d ? 60 : 84, h: d ? 24 : 22, text: '{title}', font: 'sans', size: d ? 5.4 : 9.5, weight: 700, color: '#ffffff', valign: 'top', lh: 1.15 }),
-      L('text', { name: 'タイトル（英字）', x: d ? 6 : 8, y: d ? 49 : 38, w: d ? 60 : 84, h: d ? 6 : 5, text: '{titleEn}', font: 'mono', size: d ? 1.4 : 3, color: '#bcd6ea', ls: 0.12, valign: 'top' }),
+      L('shape', { name: '線', x: d ? 6 : 8, y: (d ? 15 : 8) + dy, w: d ? 3.5 : 8, h: d ? 0.5 : 0.4, fill: '#9fd4ff', fill2: '', a1: 1 }),
+      L('text', { name: '種別・日付', x: d ? 6 : 8, y: (d ? 18 : 10) + dy, w: d ? 60 : 84, h: d ? 6 : 5, text: '{category}  ·  {date}', font: 'mono', size: d ? 1.25 : 2.8, color: '#9fd4ff', ls: 0.18, upper: true, valign: 'middle' }),
+      L('text', { name: 'タイトル', x: d ? 6 : 8, y: (d ? 25 : 16) + dy, w: d ? 60 : 84, h: d ? 24 : 22, text: '{title}', font: 'sans', size: d ? 5.4 : 9.5, weight: 700, color: '#ffffff', valign: 'top', lh: 1.15 }),
+      L('text', { name: 'タイトル（英字）', x: d ? 6 : 8, y: (d ? 49 : 38) + dy, w: d ? 60 : 84, h: d ? 6 : 5, text: '{titleEn}', font: 'mono', size: d ? 1.4 : 3, color: '#bcd6ea', ls: 0.12, valign: 'top' }),
       L('text', { name: '紹介文', x: d ? 6 : 8, y: d ? 57 : 45, w: d ? 56 : 84, h: d ? 18 : 30, text: '{summary}', font: 'sans', size: d ? 1.35 : 3.2, color: '#d8e8f4', lh: 1.75, valign: 'top' }),
     ];
     if (credits && d) {
@@ -426,23 +486,92 @@ export function galleryItems(work) {
   return items;
 }
 
-export function galleryHtml(work) {
+// ---------- 写真の配置 ----------
+// work.grid = { d, m }。それぞれ null（自動の並び）か、自由な配置 { cols, gap, items: [{ src, c, r, w, h, px, py }] }
+//   c・r：左上のマス（1 から）、w・h：何マスぶんか、px・py：切り取る位置（%）
+//   配置していない写真は、空いているマスに自動で入る。スマホ用が無ければ、スマホは自動の並び
+export const GRID_COLS = { d: 6, m: 3 };
+const SPAN = { one: [1, 1], wide: [2, 1], tall: [1, 2], large: [2, 2] };
+
+// 詰めて並べる（CSS の grid-auto-flow: dense と同じ考え方）。taken：もう埋まっているマス
+export function packGrid(list, cols, taken = []) {
+  const used = new Set();
+  const mark = (c, r, w, h) => {
+    for (let y = r; y < r + h; y++) for (let x = c; x < c + w; x++) used.add(`${x},${y}`);
+  };
+  const free = (c, r, w, h) => {
+    for (let y = r; y < r + h; y++) for (let x = c; x < c + w; x++) if (used.has(`${x},${y}`)) return false;
+    return true;
+  };
+  for (const t of taken) mark(t.c, t.r, t.w, t.h);
+  return list.map((it) => {
+    const w = Math.min(cols, it.w);
+    const h = it.h;
+    for (let r = 1; ; r++) {
+      for (let c = 1; c + w - 1 <= cols; c++) {
+        if (free(c, r, w, h)) {
+          mark(c, r, w, h);
+          return { ...it, c, r, w, h };
+        }
+      }
+    }
+  });
+}
+
+// 自動の並びを、マスの位置に書き出す（エディタで「自動の並びから作る」）
+export function autoGrid(work, variant) {
+  const cols = GRID_COLS[variant === 'm' ? 'm' : 'd'];
+  const items = packGrid(
+    galleryItems(work).map((g) => {
+      const [w, h] = SPAN[g.size] ?? [1, 1];
+      return { src: g.src, w, h, px: 50, py: 50 };
+    }),
+    cols,
+  );
+  return { cols, gap: 6, items };
+}
+
+const photoHtml = (g, style = '', imgStyle = '') =>
+  `<li class="wk-g-${g.size}"${style ? ` style="${style}"` : ''}><button type="button" data-wk-zoom="${g.i}" aria-label="${esc(g.alt || g.caption || '写真を大きく見る')}"><img src="${esc(g.src)}" alt="${esc(g.alt || '')}" loading="lazy" decoding="async"${imgStyle ? ` style="${imgStyle}"` : ''} /></button>${g.caption ? `<span class="wk-cap">${esc(g.caption)}</span>` : ''}</li>`;
+
+function gridHtml(work, layout, cls) {
   const items = galleryItems(work);
-  if (!items.length) return '';
-  return `<ul class="wk-gallery">${items
-    .map(
-      (g) =>
-        `<li class="wk-g-${g.size}"><button type="button" data-wk-zoom="${g.i}" aria-label="${esc(g.alt || g.caption || '写真を大きく見る')}"><img src="${esc(g.src)}" alt="${esc(g.alt || '')}" loading="lazy" decoding="async" /></button>${g.caption ? `<span class="wk-cap">${esc(g.caption)}</span>` : ''}</li>`,
-    )
-    .join('')}</ul>`;
+  if (!layout?.items) return `<ul class="wk-gallery ${cls}">${items.map((g) => photoHtml(g)).join('')}</ul>`;
+  const cols = Math.min(12, Math.max(1, Math.round(num(layout.cols, 6))));
+  const gap = Math.min(40, Math.max(0, num(layout.gap, 6)));
+  const bySrc = new Map(items.map((g) => [g.src, g]));
+  const placed = [];
+  const seen = new Set();
+  for (const it of layout.items) {
+    const g = bySrc.get(it.src);
+    if (!g || seen.has(it.src)) continue;
+    seen.add(it.src);
+    const w = Math.min(cols, Math.max(1, Math.round(num(it.w, 1))));
+    const c = Math.min(cols - w + 1, Math.max(1, Math.round(num(it.c, 1))));
+    const pos = `object-position:${r3(num(it.px, 50))}% ${r3(num(it.py, 50))}%`;
+    placed.push(photoHtml(g, `grid-column:${c} / span ${w};grid-row:${Math.max(1, Math.round(num(it.r, 1)))} / span ${Math.max(1, Math.round(num(it.h, 1)))}`, pos));
+  }
+  const rest = items.filter((g) => !seen.has(g.src)).map((g) => photoHtml({ ...g, size: 'one' }));
+  return `<ul class="wk-gallery is-free ${cls}" style="--cols:${cols};--gap:${r3(gap)}px">${placed.join('')}${rest.join('')}</ul>`;
+}
+
+export function galleryHtml(work) {
+  if (!galleryItems(work).length) return '';
+  const d = work.grid?.d;
+  const m = work.grid?.m;
+  // 自由な配置が無ければ、これまでどおり 1 つの並び（幅で 6 列 / 3 列に変わる）
+  if (!d?.items && !m?.items) return `<div class="wk-gwrap">${gridHtml(work, null, '')}</div>`;
+  return `<div class="wk-gwrap has-m">${gridHtml(work, d, 'wk-gd')}${gridHtml(work, m, 'wk-gm')}</div>`;
 }
 
 // ---------- 見た目 ----------
 
 export const CARD_CSS = `
+/* PC 用とスマホ用の出し分けは、一覧（.works-wrap、container 名 works）の幅で決める。
+   カード 1 枚の幅で決めると、PC で横に 2 つ並べたカードがスマホ用の形になってしまうため */
 .wk-wrap { container-type: inline-size; }
 .wk-wrap.has-m .wk-m { display: none; }
-@container (max-width: ${NARROW}px) {
+@container works (max-width: ${NARROW}px) {
   .wk-wrap.has-m .wk-d { display: none; }
   .wk-wrap.has-m .wk-m { display: block; }
 }
@@ -456,7 +585,7 @@ export const CARD_CSS = `
 .wk-media img, .wk-media video { display: block; width: 100%; height: 100%; pointer-events: none; }
 .wk-empty { position: absolute; inset: 0; display: grid; place-items: center; font: 600 1.2cqw/1 monospace; letter-spacing: .2em; color: rgba(200,230,255,.45);
   background: repeating-linear-gradient(45deg, rgba(120,180,255,.08) 0 1cqw, transparent 1cqw 2cqw); }
-.wk-text { display: flex; flex-direction: column; overflow: hidden; white-space: normal; overflow-wrap: anywhere; }
+.wk-text { display: flex; flex-direction: column; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
 .wk-text > span { display: block; }
 .wk-card .wk-button { display: flex; align-items: center; justify-content: center; white-space: nowrap; overflow: hidden; text-decoration: none;
   transition: filter .2s, transform .2s; cursor: pointer; }
@@ -464,6 +593,12 @@ export const CARD_CSS = `
 .wk-card a.wk-button:has(.wk-bimg):hover { transform: scale(1.03); }
 .wk-bimg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .wk-blabel { position: relative; }
+.wk-gwrap { container-type: inline-size; }
+/* サイトのホログラムの箇条書きの字下げ（.panel-body ul）が付くと、写真の格子がカードより内側にずれるので打ち消す */
+.wk-gwrap .wk-gallery { padding: 0; margin-left: 0; margin-right: 0; }
+.wk-gwrap.has-m .wk-gm { display: none; }
+@container works (max-width: ${NARROW}px) { .wk-gwrap.has-m .wk-gd { display: none; } .wk-gwrap.has-m .wk-gm { display: grid; } }
+.wk-gallery.is-free { gap: var(--gap); grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-rows: calc((100cqw - var(--gap) * (var(--cols) - 1)) / var(--cols)); }
 .wk-gallery { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 6px; grid-auto-flow: dense;
   grid-template-columns: repeat(6, 1fr); grid-auto-rows: calc((100cqw - 30px) / 6); }
 @container (max-width: ${NARROW}px) { .wk-gallery { grid-template-columns: repeat(3, 1fr); grid-auto-rows: calc((100cqw - 12px) / 3); } }
