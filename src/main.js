@@ -1344,10 +1344,12 @@ renderer.setAnimationLoop((now) => {
 // ---------- 起動完了 ----------
 
 const boot = document.getElementById('boot');
-// ?loading のように付けると、読み込みが終わってもローディング画面を消さない（見た目の確認用。クリックするとロゴの点灯をやり直す）
+// ?loading のように付けると、読み込みが終わってもローディング画面を消さない（見た目の確認用。
+// ロゴの外をクリックするとロゴの点灯をやり直す。ロゴに触れるとグリッチ）
 if (new URLSearchParams(location.search).has('loading')) {
   const logo = boot.querySelector('.boot-logo');
-  boot.addEventListener('click', () => {
+  boot.addEventListener('click', (e) => {
+    if (e.target.closest('.boot-logo-wrap')) return;
     logo.style.animation = 'none';
     void logo.offsetWidth;
     logo.style.animation = '';

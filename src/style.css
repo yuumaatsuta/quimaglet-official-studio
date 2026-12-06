@@ -184,15 +184,98 @@ body.is-night .logo-night {
   gap: 0;
 }
 
-.boot-logo {
+.boot-logo-wrap {
+  position: relative;
   display: block;
   width: min(320px, 60vw);
+  /* 触れたときのグリッチ用：長押しの画像メニュー・選択・タップの色を出さない */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  cursor: default;
+}
+
+.boot-logo {
+  display: block;
+  width: 100%;
   height: auto;
   /* 切り出した絵のふちを、まわりの黒になじませる */
   -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 72%, transparent 100%);
   mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 72%, transparent 100%);
-  /* 照明がつくように、暗いところからじわっと明るくなる */
-  animation: boot-logo-on 2.4s cubic-bezier(0.45, 0, 0.25, 1) 0.2s both;
+  /* 絵が描ける状態になるまでは隠しておく（index.html のスクリプトが .is-on を付ける） */
+  opacity: 0;
+}
+
+/* 照明がつくように、暗いところからじわっと明るくなる。
+   黒の上なので不透明度だけで暗→明に見える（filter を使わないので、読み込みで忙しいスマホでも GPU だけで滑らかに動く） */
+.boot-logo-wrap.is-on .boot-logo {
+  animation: boot-logo-on 2.4s cubic-bezier(0.45, 0, 0.25, 1) 0.15s both;
+}
+
+/* グリッチ：ロゴの赤と青緑の色ずれの写しを、横に細切れにずらして一瞬だけ重ねる（CSS の位置と切り抜きだけで、計算はほぼなし） */
+.boot-logo-wrap::before,
+.boot-logo-wrap::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: url('/images/loading-logo-560.webp');
+  background-size: 100% 100%;
+  background-blend-mode: multiply;
+  mix-blend-mode: screen;
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 72%, transparent 100%);
+  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 72%, transparent 100%);
+  opacity: 0;
+  pointer-events: none;
+}
+.boot-logo-wrap::before {
+  background-color: #ff2a5a;
+}
+.boot-logo-wrap::after {
+  background-color: #2ae0ff;
+}
+.boot-logo-wrap.is-glitch {
+  animation: boot-glitch-shake 0.5s steps(1, end) both;
+}
+.boot-logo-wrap.is-glitch::before {
+  animation: boot-glitch-r 0.5s steps(1, end) both;
+}
+.boot-logo-wrap.is-glitch::after {
+  animation: boot-glitch-c 0.5s steps(1, end) both;
+}
+
+@keyframes boot-glitch-shake {
+  0% { transform: none; }
+  10% { transform: translate(-3px, 0) skewX(-4deg); }
+  22% { transform: translate(2px, 1px); }
+  34% { transform: translate(-1px, 0); }
+  48% { transform: translate(4px, 0) skewX(3deg); }
+  62% { transform: none; }
+  76% { transform: translate(-2px, 0); }
+  90%, 100% { transform: none; }
+}
+
+@keyframes boot-glitch-r {
+  0% { opacity: 0; transform: none; clip-path: inset(0 0 0 0); }
+  8% { opacity: 0.9; transform: translate(-7px, 0); clip-path: inset(12% 0 60% 0); }
+  22% { opacity: 0.9; transform: translate(5px, 0); clip-path: inset(55% 0 22% 0); }
+  36% { opacity: 0.8; transform: translate(-3px, 0); clip-path: inset(30% 0 46% 0); }
+  50% { opacity: 0.9; transform: translate(8px, 0); clip-path: inset(70% 0 8% 0); }
+  64% { opacity: 0.5; transform: translate(-2px, 0); clip-path: inset(0 0 0 0); }
+  80% { opacity: 0.8; transform: translate(4px, 0); clip-path: inset(42% 0 38% 0); }
+  92%, 100% { opacity: 0; transform: none; clip-path: inset(0 0 0 0); }
+}
+
+@keyframes boot-glitch-c {
+  0% { opacity: 0; transform: none; clip-path: inset(0 0 0 0); }
+  8% { opacity: 0.9; transform: translate(6px, 0); clip-path: inset(40% 0 35% 0); }
+  22% { opacity: 0.9; transform: translate(-5px, 0); clip-path: inset(8% 0 70% 0); }
+  36% { opacity: 0.8; transform: translate(4px, 0); clip-path: inset(62% 0 15% 0); }
+  50% { opacity: 0.9; transform: translate(-8px, 0); clip-path: inset(22% 0 58% 0); }
+  64% { opacity: 0.5; transform: translate(2px, 0); clip-path: inset(0 0 0 0); }
+  80% { opacity: 0.8; transform: translate(-4px, 0); clip-path: inset(75% 0 5% 0); }
+  92%, 100% { opacity: 0; transform: none; clip-path: inset(0 0 0 0); }
 }
 
 .boot p {
@@ -204,20 +287,24 @@ body.is-night .logo-night {
 @keyframes boot-logo-on {
   0% {
     opacity: 0;
-    filter: brightness(0.25);
   }
   45% {
-    opacity: 0.7;
-    filter: brightness(0.6);
+    opacity: 0.45;
   }
   100% {
     opacity: 1;
-    filter: brightness(1);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .boot-logo {
+  .boot-logo,
+  .boot-logo-wrap.is-on .boot-logo {
+    opacity: 1;
+    animation: none;
+  }
+  .boot-logo-wrap.is-glitch,
+  .boot-logo-wrap.is-glitch::before,
+  .boot-logo-wrap.is-glitch::after {
     animation: none;
   }
 }

@@ -46,18 +46,38 @@
     <div id="boot" class="boot">
       <!-- ローディング中のロゴ（名刺の黒地・スポットライトの絵を切り出したもの。public/images/loading-logo*.webp） -->
       <div class="boot-inner">
-        <img
-          class="boot-logo"
-          src="/images/loading-logo.webp"
-          srcset="/images/loading-logo-560.webp 560w, /images/loading-logo.webp 960w"
-          sizes="(max-width: 600px) 60vw, 320px"
-          width="960"
-          height="626"
-          alt=""
-          fetchpriority="high"
-        />
+        <span class="boot-logo-wrap"
+          ><img
+            class="boot-logo"
+            src="/images/loading-logo.webp"
+            srcset="/images/loading-logo-560.webp 560w, /images/loading-logo.webp 960w"
+            sizes="(max-width: 600px) 60vw, 320px"
+            width="960"
+            height="626"
+            alt=""
+            draggable="false"
+            fetchpriority="high"
+        /></span>
         <p id="boot-label">LOADING... 0%</p>
       </div>
+      <script>
+        // ロゴの点灯は、絵が読み込まれて描ける状態になってから始める（スマホで絵が遅れて届くと、点灯が先に終わってパッと出てしまうため）。
+        // ロゴに触れる（マウスなら乗せる）と、短いグリッチ（src/style.css の CSS だけで動く）
+        (function () {
+          var w = document.querySelector('.boot-logo-wrap'), img = w.firstElementChild, timer;
+          function on() { w.classList.add('is-on'); }
+          function ready() { (img.decode ? img.decode() : Promise.resolve()).then(on, on); }
+          if (img.complete && img.naturalWidth) ready();
+          else { img.addEventListener('load', ready); img.addEventListener('error', on); }
+          function glitch() {
+            if (!w.classList.contains('is-on')) return;
+            w.classList.remove('is-glitch'); void w.offsetWidth; w.classList.add('is-glitch');
+            clearTimeout(timer); timer = setTimeout(function () { w.classList.remove('is-glitch'); }, 600);
+          }
+          w.addEventListener('pointerdown', glitch);
+          w.addEventListener('pointerenter', function (e) { if (e.pointerType === 'mouse') glitch(); });
+        })();
+      </script>
     </div>
 
     <div id="app"></div>
