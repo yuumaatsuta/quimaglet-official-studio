@@ -40,3 +40,15 @@ CREATE TABLE IF NOT EXISTS media_chunks (
   data BLOB NOT NULL,
   PRIMARY KEY (key, idx)
 );
+
+-- サイトの訪問・作品・配信リンクの件数（日本時間の日ごと）。個人や端末の情報は入れない
+CREATE TABLE IF NOT EXISTS hits (
+  day TEXT NOT NULL,
+  event TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT '',
+  content TEXT NOT NULL DEFAULT '',
+  campaign TEXT NOT NULL DEFAULT '',
+  target TEXT NOT NULL DEFAULT '',
+  n INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, event, source, content, campaign, target)
+);

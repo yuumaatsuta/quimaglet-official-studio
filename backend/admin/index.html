@@ -705,6 +705,7 @@
         <div class="nav-label">System / Site</div>
         <div class="tabs" role="tablist">
           <button type="button" class="node" role="tab" data-tab="site" aria-selected="false"><span class="icon">⚙</span>Site Settings</button>
+          <button type="button" class="node" role="tab" data-tab="hits" aria-selected="false"><span class="icon">◔</span>Access</button>
           <button type="button" class="node" role="tab" data-tab="history" aria-selected="false"><span class="icon">↺</span>History</button>
         </div>
       </nav>
@@ -872,6 +873,11 @@
               </div>
             </section>
 
+            <section data-panel="hits" data-title="アクセス（件数）" data-group="System" hidden>
+              <p>直近 90 日の件数です（日本時間）。人数ではなく、再読み込みや自分たちの訪問も含みます。「作品を見た」は、カードの 6 割が見えるか画面の半分を占める状態が 1 秒続いたときに、1 回の訪問につき 1 作品 1 件で数えます。</p>
+              <div id="hits-list"></div>
+            </section>
+
             <section data-panel="history" data-title="履歴" data-group="System" hidden>
               <p class="note">保存するたびに、その時の中身を控えています（新しい方から 300 件）。「この版を読み込む」で画面に戻し、「保存」を押すとその内容に戻ります。</p>
               <div class="panel">
@@ -1029,6 +1035,7 @@
       // 中身は Cloudflare の D1 に保存する（backend/src/worker.js）。この画面は Cloudflare Access のログインの内側にある。
       // 保存すると、サイトには 1 分ほどで反映される（デプロイは要らない）
       import { collectWorks, fillWorks, initWorks } from './works-admin.js';
+      import { loadHits } from './hits-admin.js';
       import { initMedia, loadMedia, pickMedia } from './media-admin.js';
       const $ = (id) => document.getElementById(id);
       // 下のステータスバーに文を、右上の表示に状態（LED）を出す。kind：'' 作業中 / ok / error
@@ -1333,6 +1340,7 @@
         document.querySelector('main').scrollTop = 0;
         if (tab === 'history') loadHistory();
         if (tab === 'media') loadMedia();
+        if (tab === 'hits') loadHits(api);
       });
 
       // ---------- 履歴 ----------

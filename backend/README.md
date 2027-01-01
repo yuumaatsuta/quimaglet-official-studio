@@ -96,7 +96,7 @@ VITE_CONTENT_API=https://quimaglet-api.＜サブドメイン＞.workers.dev
 
 ## 表を足したとき
 
-`schema.sql` に表を足したら（例：Works のループ動画を入れる `media`・`media_chunks`）、本番の D1 にも作ってから Worker を公開し直します。`CREATE TABLE IF NOT EXISTS` なので、何度流しても今の中身は消えません。
+`schema.sql` に表を足したら（例：Works のループ動画を入れる `media`・`media_chunks`、件数を入れる `hits`）、本番の D1 にも作ってから Worker を公開し直します。`CREATE TABLE IF NOT EXISTS` なので、何度流しても今の中身は消えません。
 
 ```sh
 npx wrangler d1 execute quimaglet --remote --file schema.sql
@@ -121,6 +121,7 @@ VITE_CONTENT_API=http://127.0.0.1:8788 npx vite     # サイトがこの中身�
 | `admin/works-render.js` | Works のカードと写真のグリッドを描きます。サイト（`src/works.js`）も同じファイルを読むので、管理画面で見たとおりにサイトに出ます。 |
 | `admin/works-admin.js` | 管理画面の Works の入力欄と、カードのエディタ |
 | `admin/media-admin.js` | 管理画面の Media と、画像・動画の選び窓（`GET /api/admin/library`・`DELETE /api/admin/library/…`） |
+| `admin/hits-admin.js` | 管理画面の Access（`GET /api/admin/hits`）。サイトの `src/hit.js` が `POST /api/hit` へ送った件数を日別の表で見せます。 |
 | `schema.sql` | D1 の表 |
 | `scripts/seed.mjs` | `public/content.json` を D1 に入れる SQL を作ります。 |
 | `scripts/setup.mjs` | はじめの準備をまとめて行います。 |

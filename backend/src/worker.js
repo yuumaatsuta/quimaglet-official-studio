@@ -1,6 +1,7 @@
 // quimaglet のサイトの中身（文章・お知らせ・グッズ）を出し入れするバックエンド（Cloudflare Workers）。
 // 同じコードを 2 つの Worker として動かす（wrangler.toml）。
-//   public（quimaglet-api）  … サイトが読む。GET /api/content（公開中のお知らせだけ）、GET /images/…（アップロードした画像）
+//   public（quimaglet-api）  … サイトが読む。GET /api/content（公開中のお知らせだけ）、GET /images/…（アップロードした画像）。
+//     POST /api/hit は訪問などの件数を 1 増やす
 //   admin（quimaglet-admin） … 管理画面（admin/ の静的ファイル）と、書き換えの API。Worker ごと Cloudflare Access で守る。
 //     Access を通ってきた人だけが使える（Cf-Access-Jwt-Assertion を確かめる）
 //
@@ -34,7 +35,7 @@ export default {
 function roleOf(request, env) {
   if (env.ROLE !== 'dev') return env.ROLE;
   const path = new URL(request.url).pathname;
-  return path === '/api/content' || path.startsWith('/images/') || path.startsWith('/media/') || path.startsWith('/site/') ? 'public' : 'admin';
+  return path === '/api/content' || path === '/api/hit' || path.startsWith('/images/') || path.startsWith('/media/') || path.startsWith('/site/') ? 'public' : 'admin';
 }
 
 // ---------- サイトが読む ----------
@@ -42,6 +43,7 @@ function roleOf(request, env) {
 async function publicApi(request, env) {
   const url = new URL(request.url);
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors() });
+  if (url.pathname === '/api/hit' && request.method === 'POST') return hit(request, env);
   if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method_not_allowed' }, 405, cors());
 
   if (url.pathname === '/api/content') {
@@ -75,6 +77,57 @@ async function publicApi(request, env) {
   if (url.pathname.startsWith('/media/')) return media(request, env, decodeURIComponent(url.pathname.slice('/media/'.length)));
 
   return json({ error: 'not_found' }, 404, cors());
+}
+
+// 訪問・作品・配信リンクの件数を 1 増やす（src/hit.js が送る）。日本時間の日ごとの件数だけを持ち、IP・Cookie・端末の情報は残さない
+const HIT_EVENTS = ['visit', 'work_open', 'listen_click'];
+const HIT_SOURCES = ['', 'instagram', 'youtube', 'tiktok', 'x'];
+const MAX_HIT_ROWS = 500; // 1 日の行数の上限。でたらめな値を送られても、表が際限なく増えないように
+
+export const hitDay = (now = Date.now()) => new Date(now + 9 * 3600_000).toISOString().slice(0, 10);
+
+export function cleanHit(input) {
+  const one = (v) => String(v ?? '').trim();
+  const word = (v) => (v === '' || /^[\p{L}\p{M}\p{N}_.-]{1,64}$/u.test(v) ? v : 'other');
+  const event = HIT_EVENTS.includes(input?.event) ? input.event : 'other';
+  const source = one(input?.source).toLowerCase();
+  return {
+    event,
+    source: HIT_SOURCES.includes(source) ? source : 'other',
+    content: word(one(input?.content)),
+    campaign: word(one(input?.campaign)),
+    target: event === 'visit' ? '' : word(one(input?.target)),
+  };
+}
+
+async function hit(request, env) {
+  const origin = request.headers.get('Origin') ?? '';
+  const local = env.ROLE === 'dev' && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+  if (!local && origin !== new URL(env.SITE_URL).origin) return json({ error: 'bad_origin' }, 403);
+  const text = await request.text();
+  if (text.length > 2000) return json({ error: 'too_large' }, 413);
+  let input;
+  try {
+    input = JSON.parse(text);
+  } catch {
+    return json({ error: 'bad_json' }, 400);
+  }
+  const day = hitDay();
+  let h = cleanHit(input);
+  const keys = () => [day, h.event, h.source, h.content, h.campaign, h.target];
+  const old = await env.DB.prepare('UPDATE hits SET n = n + 1 WHERE day = ? AND event = ? AND source = ? AND content = ? AND campaign = ? AND target = ?')
+    .bind(...keys())
+    .run();
+  if (!old.meta.changes) {
+    const { rows } = await env.DB.prepare('SELECT COUNT(*) AS rows FROM hits WHERE day = ?').bind(day).first();
+    if (rows >= MAX_HIT_ROWS) h = { event: h.event, source: h.source, content: 'other', campaign: 'other', target: h.event === 'visit' ? '' : 'other' };
+    await env.DB.prepare(
+      'INSERT INTO hits (day, event, source, content, campaign, target, n) VALUES (?, ?, ?, ?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1',
+    )
+      .bind(...keys())
+      .run();
+  }
+  return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
 }
 
 // ループ動画を返す。動画の再生には Range（一部分だけ）の読み出しが要る（Safari は無いと再生しない）
@@ -222,6 +275,19 @@ async function admin(request, env) {
     const [res] = await env.DB.batch(stmts);
     if (cur && !res.meta.changes) return json({ error: 'conflict' }, 409);
     return json({ ok: true, version: next, updatedAt: now });
+  }
+
+  // サイトの件数（日別）。作品の ID は題名に直せるよう、今の作品の一覧を添える
+  if (route === 'GET /api/admin/hits') {
+    const days = Math.min(400, Math.max(1, Math.floor(Number(url.searchParams.get('days'))) || 30));
+    const [hits, cur] = await env.DB.batch([
+      env.DB.prepare('SELECT day, event, source, content, campaign, target, n FROM hits WHERE day >= ? ORDER BY day DESC, event, n DESC LIMIT 5000').bind(
+        hitDay(Date.now() - (days - 1) * 86400_000),
+      ),
+      env.DB.prepare('SELECT data FROM content WHERE id = 1'),
+    ]);
+    const works = cur.results[0] ? (JSON.parse(cur.results[0].data).works ?? []) : [];
+    return json({ rows: hits.results, titles: Object.fromEntries(works.map((w) => [w.id, w.title])) });
   }
 
   if (route === 'GET /api/admin/revisions') {

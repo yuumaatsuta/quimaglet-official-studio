@@ -5,6 +5,7 @@ import { CONFIG } from './config.js';
 import { createAboutView } from './aboutView.js';
 import { GOODS, MEMBERS, NEWS_LIST, SECTIONS, loadContent, memberHtml, memberImageUrl } from './content.js';
 import { createGoodsPaper } from './goodsPaper.js';
+import { hit } from './hit.js';
 import { createHotspots, isPickable, isShown } from './hotspots.js';
 import { createInput, isTouchDevice } from './input.js';
 import { createMemberCard } from './memberCard.js';
@@ -21,6 +22,7 @@ import { useRenderer } from './gltf.js';
 import { queueTextures, setTextureUploader, texturesUploaded } from './textureQueue.js';
 
 if (isTouchDevice()) document.documentElement.classList.add('is-touch');
+hit('visit');
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const bootLabel = document.getElementById('boot-label');

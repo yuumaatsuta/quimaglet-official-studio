@@ -3,8 +3,10 @@
 //   ・写真を押すと、ホログラムの中で大きく見せる（左右で送る）。YouTube のボタンは、その場で動画を映す
 //   ・遷移リンク（コンセプトページなど）だけが、ホログラムの外へ出る
 import { cardHtml, ensureStyles, fmtDate, galleryHtml, lines, loadFonts, resolveLayers } from '../backend/admin/works-render.js';
+import { hit } from './hit.js';
 
 export const WORKS = [];
+const seen = new Set(); // 見た作品（1 回の訪問で 1 度だけ数える）
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -68,6 +70,44 @@ export function mountWorks(root) {
     io.observe(v);
   }
 
+  // カードの 6 割が見えているか、画面の半分を占めている状態が 1 秒続いたら「見た」と数える
+  const dwell = new Map();
+  const viewed = new IntersectionObserver(
+    (entries) => {
+      for (const { target, intersectionRatio, intersectionRect, rootBounds } of entries) {
+        const inView = intersectionRatio >= 0.6 || (rootBounds && intersectionRect.height >= rootBounds.height / 2);
+        if (!inView) {
+          clearTimeout(dwell.get(target));
+          dwell.delete(target);
+          continue;
+        }
+        if (dwell.has(target)) continue;
+        dwell.set(
+          target,
+          setTimeout(() => {
+            const id = target.id.slice('work-'.length);
+            viewed.unobserve(target);
+            if (seen.has(id)) return;
+            seen.add(id);
+            hit('work_open', id);
+          }, 1000),
+        );
+      }
+    },
+    { root: scroller, threshold: Array.from({ length: 21 }, (_, i) => i / 20) },
+  );
+  for (const el of root.querySelectorAll('.work')) viewed.observe(el);
+
+  // 配信リンク（作品の「配信」に入れた URL）を押したら数える。別タブで開く中クリックも含む
+  const countListen = (e) => {
+    if (e.type === 'auxclick' && e.button !== 1) return;
+    const a = e.target.closest('a[href]');
+    const work = a && WORKS.find((w) => `work-${w.id}` === a.closest('.work')?.id);
+    if (work && lines(work.streaming).some((l) => l.url === a.getAttribute('href'))) hit('listen_click', work.id);
+  };
+  root.addEventListener('click', countListen);
+  root.addEventListener('auxclick', countListen);
+
   const onClick = (e) => {
     const zoom = e.target.closest('[data-wk-zoom]');
     if (zoom) {
@@ -88,6 +128,10 @@ export function mountWorks(root) {
   return () => {
     io.disconnect();
     near.disconnect();
+    viewed.disconnect();
+    for (const t of dwell.values()) clearTimeout(t);
+    root.removeEventListener('click', countListen);
+    root.removeEventListener('auxclick', countListen);
     for (const v of videos) v.pause();
     root.removeEventListener('click', onClick);
     closeViewer();
