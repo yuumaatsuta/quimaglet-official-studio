@@ -1,0 +1,141 @@
+{
+  "pages": {
+    "about": {
+      "title": "About",
+      "main": "quimaglet（きまぐれ）は、2023年の夏に結成した四人組のバンドです。神奈川と東京を拠点に活動しています。\n\n深夜二時にふいに訪れる孤独や、社会とのあいだに感じる距離。そうした気持ちに疲れてしまった人のそばで、静かに鳴っている音楽をつくりたいと思っています。\n\n曲ごとに表情を変えるスタイルを、月の満ち欠けになぞらえて「ムーンフュージョン」と呼んでいます。ジャズやラテン、ボサノバ、マスロック、エレクトロを行き来しながら、透明な歌声がそれをひとつのポップスにまとめていきます。\n\nメンバーは、渡辺美月（ボーカル、ギター）、熱田悠馬（ギター、コーラス）、内田泰河（ベース）、浅葉英汰（キーボード、サブボーカル）。曲づくりだけでなく、アートワークや映像、グッズまで、自分たちの手で形にしています。\n\n2024年に「入水」を発表し、「ブルーシック」「You弑me??」「ゆらり」とシングルを重ねてきました。\n\n聴いてくれた誰かの心が、ほんの少しでも動くなら。それがいちばんの願いです。",
+      "fill": [
+        "QUIMAGLET",
+        "MOONFUSION",
+        "It is 2 a.m. and the ceiling feels too close.",
+        "We play for the ones who cannot sleep.",
+        "Same moon, a different face every night.",
+        "Jazz, Latin, Bossa Nova, Math Rock, Electro — and then, pop.",
+        "Formed in the summer of 2023.",
+        "Kanagawa / Tokyo",
+        "You are not alone tonight.",
+        "Songs for the tired.",
+        "Loneliness is not a mistake.",
+        "Somewhere between the noise and the silence.",
+        "Waxing, waning, still shining.",
+        "Single 01 — 入水 (2024)",
+        "Single 02 — Blue Sick (2024)",
+        "Single 03 — You弑me?? (2026)",
+        "Single 04 — Yurari (2026)",
+        "Vocal & Guitar — Mizuki Watanabe",
+        "Guitar & Chorus — Yuma Atsuta",
+        "Bass — Taiga Uchida",
+        "Keys & Sub Vocal — Eita Asaba",
+        "Drums — support member",
+        "Live at Tachikawa BABEL.",
+        "Teen's Music Camp, Shinjuku LOFT.",
+        "Shimokitazawa, a little after midnight.",
+        "Artwork, video and merch, all made by hand.",
+        "A bass line you hum on the way home.",
+        "Classical hands, electronic heart.",
+        "A voice that carries the words all the way to you.",
+        "SIGNAL LOST",
+        "RECONNECTING…",
+        "ERROR 0200: feeling not found",
+        "Do you hear it too?",
+        "Somewhere a light is still on.",
+        "quimaglet = kimagure: whimsical, unpredictable, honest.",
+        "Lyrics for the hour before dawn.",
+        "We'll stay up with you.",
+        "Moonlight leaks through the shutter.",
+        "The night is long. The song is short.",
+        "Turn the lights down. Turn the sound up.",
+        "Even a small light can reach far.",
+        "If your heart moves even a little, that is enough.",
+        "深夜二時の、ひとりのために",
+        "月の満ち欠けのように",
+        "眠れない夜に",
+        "ゆらり、ゆれる",
+        "since 2023",
+        "quimaglet@gmail.com",
+        "© QUIMAGLET OFFICIAL STUDIO"
+      ]
+    },
+    "works": {
+      "title": "Works",
+      "body": "1st single『入水』（2024.07）\nhttps://linkco.re/M83s9YuT\nMV: https://youtu.be/vJeYh3rxsuM\n\n2nd single『ブルーシック』（2024.12）\nhttps://linkco.re/V22an43e\n\n3rd single『You弑me??』（2026.02）\nhttps://linkco.re/heU3dTDA\nLive: https://youtu.be/aEExmcNj4GQ\n\n4th single『ゆらり』（2026.05）\nhttps://linkco.re/eC3pbAEx\nLive: https://youtu.be/zS_0oD9vXAE"
+    },
+    "goods": {
+      "title": "Goods",
+      "body": "quimaglet のグッズは、デザインから制作まで、すべてメンバーの手でつくっています。\n販売はライブ会場と通販で行います。最新の状況はこのページと SNS でお知らせします。",
+      "items": [
+        {
+          "name": "（仮）ロゴ T シャツ",
+          "status": "販売中",
+          "price": "¥3,500",
+          "note": "白・黒の 2 色。S / M / L / XL。",
+          "image": "",
+          "url": ""
+        },
+        {
+          "name": "（仮）ムーンフュージョン パーカー",
+          "status": "予約受付中",
+          "price": "¥7,800",
+          "note": "裏起毛。12 月中旬にお届け予定。",
+          "image": "",
+          "url": ""
+        },
+        {
+          "name": "（仮）ステッカーセット",
+          "status": "販売中",
+          "price": "¥800",
+          "note": "4 種類入り。ライブ会場限定。",
+          "image": "",
+          "url": ""
+        },
+        {
+          "name": "（仮）缶バッジ",
+          "status": "売り切れ",
+          "price": "¥400",
+          "note": "再販は未定です。",
+          "image": "",
+          "url": ""
+        },
+        {
+          "name": "（仮）トートバッグ",
+          "status": "準備中",
+          "price": "",
+          "note": "詳細は近日公開。",
+          "image": "",
+          "url": ""
+        },
+        {
+          "name": "（仮）CD『ゆらり』",
+          "status": "準備中",
+          "price": "",
+          "note": "ライブ会場で販売予定。",
+          "image": "",
+          "url": ""
+        }
+      ]
+    },
+    "contact": {
+      "title": "Contact",
+      "body": "ライブ・取材・お仕事のご相談はこちらから。\nquimaglet@gmail.com\n\nYouTube: https://www.youtube.com/@quimaglet\nInstagram: https://www.instagram.com/quimaglet\nX: https://x.com/quimaglet\nSpotify: https://open.spotify.com/intl-ja/artist/7kseTK98Mn06SztYsU6la2\nApple Music: https://music.apple.com/jp/artist/quimaglet/1786834294\nTuneCore: https://www.tunecore.co.jp/artists/quimaglet"
+    }
+  },
+  "news": [
+    {
+      "date": "2026.11.01",
+      "title": "QUIMAGLET OFFICIAL STUDIO のウェブサイトを公開しました",
+      "body": "スタジオの中をそのまま歩くように見て回れる、新しいウェブサイトを公開しました。壁のメニューを押すと、ロボットが各ページを映してくれます。",
+      "image": ""
+    },
+    {
+      "date": "2026.08",
+      "title": "Jinsei ni Namida Ari @下北沢近道 / LADY GUNS @立川BABEL に出演しました",
+      "body": "ご来場いただいた皆さま、ありがとうございました。",
+      "image": ""
+    },
+    {
+      "date": "2026.05",
+      "title": "4th digital single『ゆらり』をリリースしました",
+      "body": "各配信サービスで配信中です。\nhttps://linkco.re/eC3pbAEx",
+      "image": ""
+    }
+  ]
+}
