@@ -598,6 +598,132 @@
       }
 
       /* ---------- 狭い画面：ナビは上に横並び ---------- */
+      /* Access（hits-admin.js） */
+      #hits-list,
+      #hits-links,
+      .hits-note {
+        max-width: 760px;
+      }
+      .hits-range {
+        display: flex;
+        gap: 6px;
+        margin: 12px 0;
+      }
+      .hits-range button {
+        min-height: 40px;
+        min-width: 64px;
+        font-size: 13px;
+      }
+      .hits-range button[aria-pressed='true'] {
+        color: #06181a;
+        background: var(--accent);
+        border-color: var(--accent);
+        font-weight: 700;
+      }
+      .hits-sum {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        margin: 0 0 8px;
+        background: var(--bg-panel);
+        border: 1px solid var(--border);
+      }
+      .hits-sum > div {
+        padding: 12px;
+      }
+      .hits-sum > div + div {
+        border-left: 1px solid var(--border);
+      }
+      .hits-sum dt {
+        font-size: 12px;
+        color: #9db0b5;
+        white-space: nowrap;
+      }
+      .hits-sum dd {
+        margin: 2px 0 0;
+        font-size: 28px;
+        line-height: 1.2;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+      }
+      #hits-list h3,
+      #hits-links h3 {
+        margin: 24px 0 4px;
+        font-size: 16px;
+      }
+      .hits-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 15px;
+      }
+      .hits-table th,
+      .hits-table td {
+        padding: 10px 0 10px 12px;
+        text-align: right;
+        border-bottom: 1px solid var(--border);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        width: 64px;
+      }
+      .hits-table thead th {
+        padding-block: 6px;
+        font-size: 12px;
+        font-weight: 400;
+        color: #9db0b5;
+      }
+      .hits-table th:first-child {
+        width: auto;
+        padding-left: 0;
+        text-align: left;
+        font-weight: 400;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+      .hits-table small {
+        display: block;
+        font-size: 12px;
+        color: #9db0b5;
+      }
+      .hits-table .zero {
+        color: var(--text-muted);
+      }
+      .hits-link {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 4px 12px;
+        padding: 12px 0;
+        border-bottom: 1px solid var(--border);
+      }
+      .hits-link b {
+        display: block;
+        font-size: 15px;
+      }
+      .hits-link small {
+        display: block;
+        font-size: 12px;
+        color: #9db0b5;
+      }
+      .hits-link code {
+        grid-column: 1 / -1;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        color: var(--accent-ice);
+        overflow-wrap: anywhere;
+        user-select: all;
+      }
+      .hits-link button {
+        min-height: 44px;
+        min-width: 104px;
+        font-size: 13px;
+      }
+      .hits-note {
+        margin-top: 24px;
+      }
+      .hits-note summary {
+        padding: 10px 0;
+        cursor: pointer;
+        color: var(--accent-ice);
+      }
       @media (max-width: 1150px) {
         .app {
           grid-template-columns: 220px 1fr;
@@ -628,10 +754,12 @@
         }
         .nav {
           grid-row: 2;
-          display: flex;
-          gap: 4px;
-          padding: 6px 8px;
-          overflow-x: auto;
+          display: grid;
+          grid-template-columns: repeat(5, minmax(0, 1fr));
+          align-self: start;
+          gap: 2px;
+          padding: 4px 6px;
+          overflow: visible;
           border-right: 0;
           border-bottom: 1px solid var(--border-strong);
           box-shadow: none;
@@ -641,12 +769,28 @@
         .nav .root {
           display: none;
         }
-        .children {
+        .nav > div:not(.nav-label, .separator, .root) {
           display: contents;
         }
+        .breadcrumb {
+          display: none;
+        }
+        main button {
+          max-width: 100%;
+          white-space: normal;
+        }
         .node {
-          width: auto;
-          flex: none;
+          flex-direction: column;
+          justify-content: center;
+          gap: 2px;
+          min-height: 44px;
+          padding: 4px 2px;
+          text-align: center;
+          line-height: 1.2;
+          white-space: normal;
+        }
+        .node .count {
+          display: none;
         }
         main {
           min-width: 0;
@@ -874,8 +1018,12 @@
             </section>
 
             <section data-panel="hits" data-title="アクセス（件数）" data-group="System" hidden>
-              <p>直近 90 日の件数です（日本時間）。人数ではなく、再読み込みや自分たちの訪問も含みます。「作品を見た」は、カードの 6 割が見えるか画面の半分を占める状態が 1 秒続いたときに、1 回の訪問につき 1 作品 1 件で数えます。</p>
               <div id="hits-list"></div>
+              <div id="hits-links"></div>
+              <details class="hits-note">
+                <summary>数え方</summary>
+                <p>日本時間の件数です。人数ではなく、再読み込みや自分たちの訪問も含みます。「作品を見た」は、カードの 6 割が見えるか画面の半分を占める状態が 1 秒続いたときに、1 回の訪問につき 1 作品 1 件で数えます。計測用リンクを通らない訪問は「不明」になります。</p>
+              </details>
             </section>
 
             <section data-panel="history" data-title="履歴" data-group="System" hidden>
